@@ -20,6 +20,23 @@ import kotlin.math.atan2
 @Config(sdk = [36], qualifiers = "en-rUS-w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WorldMapTest {
+    @Test fun twilightIsContinuousOnLandAndSea() {
+        for (ramp in listOf(Twilight.land,Twilight.ocean)) {
+            for (i in 1 until ramp.size) {
+                for (shift in 0..16 step 8) {
+                    val a = ramp[i-1] shr shift and 255
+                    val b = ramp[i] shr shift and 255
+                    assertTrue(kotlin.math.abs(b-a) <= 2)
+                }
+            }
+            val light = listOf(-.35,-.18,0.0,.18,.35).map { altitude ->
+                androidx.core.graphics.ColorUtils.calculateLuminance(ramp[((1+altitude)*Twilight.HALF).toInt()])
+            }
+            assertTrue(light.zipWithNext().all { (a,b) -> b > a })
+        }
+        val red = android.graphics.Color.red(Twilight.ocean[Twilight.HALF])
+        assertTrue(red > android.graphics.Color.red(Twilight.ocean.last()))
+    }
     private val originalZone = java.util.TimeZone.getDefault()
     @org.junit.Before fun london() { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/London")) }
     @org.junit.After fun restoreZone() { java.util.TimeZone.setDefault(originalZone) }

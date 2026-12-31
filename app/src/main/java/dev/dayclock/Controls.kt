@@ -146,3 +146,30 @@ internal fun ClockActivity.playControl(label: String, running: Boolean = false, 
     }
 
 internal fun ClockActivity.controlInset() = dp(((resources.configuration.screenHeightDp - 480) / 5).coerceIn(20,88))
+
+internal fun ClockActivity.itemSection(vararg rows: View) = ui.group(*rows).apply {
+    setPaletteImmediately(ui.colors.surfaceContainer, ui.colors.border)
+}
+
+internal fun ClockActivity.selectable(card: NativeGroupLayout, id: String, label: String): View {
+    card.setOnLongClickListener { selectCard(id); true }
+    if (!selecting) return card
+    val checked = id in selectedIds
+    if (checked) card.setPaletteImmediately(ui.colors.primaryContainer,ui.colors.primary)
+    card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    return object : android.widget.FrameLayout(this) {
+        override fun onInterceptTouchEvent(event: android.view.MotionEvent) = true
+    }.apply {
+        tag = "Select $id"
+        contentDescription = label
+        isSelected = checked
+        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        addView(card,-1,-2)
+        val icon = if (checked) smallthingz.ui.icons.MaterialRoundedIcon.CheckCircle else smallthingz.ui.icons.MaterialRoundedIcon.RadioButtonUnchecked
+        addView(ui.action(icon,"Select $label") { selectCard(id) }.apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }, android.widget.FrameLayout.LayoutParams(dp(48),dp(48),android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END).apply { marginEnd=dp(4) })
+        setOnClickListener { selectCard(id) }
+        setOnLongClickListener { selectCard(id); true }
+    }
+}

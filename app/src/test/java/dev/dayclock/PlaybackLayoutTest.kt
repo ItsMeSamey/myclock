@@ -117,6 +117,37 @@ class PlaybackLayoutTest {
         }
     }
 
+    @Test fun timerSelectionAndConditionalReset() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
+            val a=controller.get()
+            a.store.createTimer(60000,"Tea")
+            a.store.createTimer(80000,"Soup")
+            a.switchTab(2)
+            val saved=a.store.timers
+            val (tea,soup)=saved
+            fun find(tag:String)=requireNotNull(a.screen().findViewWithTag<View>(tag)) { tag }
+            fun labels()=a.body.descendants.filterIsInstance<NativeMaterialButtonView>().map { it.label.getText().toString() }.toList()
+            assertEquals(listOf("Start","Start"),labels())
+            find(tea.id).findViewWithTag<View>("Playback").performClick()
+            assertTrue("Pause" in labels() && "Reset" in labels())
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+            find(tea.id).findViewWithTag<View>("Playback").performClick()
+            assertTrue("Resume" in labels())
+            a.body.descendants.filterIsInstance<NativeMaterialButtonView>().single { it.label.getText()=="Reset" }.performClick()
+            assertEquals(listOf("Start","Start"),labels())
+            assertTrue(find(tea.id).performLongClick())
+            a.back()
+            assertFalse(a.selecting)
+            assertTrue(find(tea.id).performLongClick())
+            find("Select ${soup.id}").performClick()
+            assertEquals(2,a.selectedIds.size)
+            find("Delete selected").performClick()
+            assertTrue(a.store.timers.isEmpty())
+            find("Undo").performClick()
+            assertEquals(saved,a.store.timers)
+        }
+    }
+
     @Test fun stopwatchKeepsControlsLowAndResetsRecordedLap() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
             val a = controller.get()

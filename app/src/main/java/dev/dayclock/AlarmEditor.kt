@@ -14,23 +14,30 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import smallthingz.ui.components.*
-import smallthingz.ui.icons.MaterialRoundedIcon as Icon
 import smallthingz.ui.text.NativeTypographyRole
 
-fun ClockActivity.undoBar(): View? {
-    val alarm = deleted ?: return null
+data class DeletedItems(val alarms: List<Alarm>, val timers: List<Countdown>) : java.io.Serializable {
+    val count get() = alarms.size + timers.size
+}
+
+fun ClockActivity.undoBar(tab: Int): View? {
+    val batch = deleted ?: return null
+    if ((tab == 0) != batch.alarms.isNotEmpty()) return null
     val left = undoUntil - SystemClock.elapsedRealtime()
     if (left <= 0) { deleted = null; return null }
     val undo = ui.command("Undo") {
         deleted = null
-        store.restoreDeleted(alarm)
+        store.restoreDeleted(batch)
     }
     undo.tag = "Undo"
-    val row = ui.row("Deleted ${time(alarm)}",accessory=undo)
+    val label = batch.alarms.singleOrNull()?.let { time(it) }
+        ?: batch.timers.singleOrNull()?.label?.ifBlank { "timer" }
+        ?: "${batch.count} " + if (tab == 0) "alarms" else "timers"
+    val row = ui.row("Deleted $label",accessory=undo)
     row.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     return ui.group(row).apply {
         postDelayed({
-            if (deleted === alarm && isAttachedToWindow) {
+            if (deleted === batch && isAttachedToWindow) {
                 deleted = null
                 visibility = View.GONE
             }
@@ -112,12 +119,9 @@ fun ClockActivity.addEditor(initial: Alarm) {
         preview()
     }
     val clock = LinearLayout(this).apply {
+        setOnLongClickListener { selectCard(draft.id); true }
         gravity = Gravity.CENTER
         layoutDirection = View.LAYOUT_DIRECTION_LTR
-        addView(ui.action(Icon.Delete,"Delete alarm",click=::deleteAlarm).apply {
-            bindStyle(ui.appearance.toolbars.action.copy(glyphDp=28f))
-            accessibilityAction.tag = "Delete"
-        },dp(48),dp(48))
         addView(timeColumn(true,full,draft.hour) {
             change(draft.copy(hour=if (full) it else it + draft.hour/12*12))
         },LinearLayout.LayoutParams(0,-2,1f))
@@ -175,7 +179,9 @@ fun ClockActivity.addEditor(initial: Alarm) {
     val details = stack(hint,days,label,sound,gap=0)
     val wrap = ui.expansion(lifecycleScope,!animateEditor) { details }
     editorDetails = wrap
-    val editor = alarmSection(alarmHeader(clock,true,::closeEditor),wrap)
+    val editor = itemSection(alarmHeader(clock,true,::closeEditor),wrap)
+    editor.setOnLongClickListener { selectCard(draft.id); true }
+    hint.setOnLongClickListener { selectCard(draft.id); true }
     expandedCard = editor
     add(editor,10)
     if (animateEditor) wrap.visible(true)

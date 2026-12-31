@@ -33,13 +33,30 @@ class InlineEditorTest {
             val position=center("Open dropdown")
             a.tap("Open dropdown")
             assertEquals(position,center("Done"))
-            assertTrue(center("Delete").first()<center("Hour").first())
+            assertNull(a.window.decorView.findViewWithTag<View>("Delete"))
             a.tap("SATURDAY")
             a.tap("Done")
             assertEquals(32,a.store.alarms.single().days)
             assertEquals(position,center("Open dropdown"))
         }
     }
+    @Test fun longPressSelectsAlarmsWithoutChangingTheirSwitches() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
+            val a=c.get()
+            a.store.save(Alarm(enabled=false))
+            a.store.save(Alarm(hour=8))
+            val saved=a.store.alarms
+            val (first,second)=saved
+            assertTrue(a.window.decorView.findViewWithTag<View>("Expand ${first.id}").performLongClick())
+            a.tap("Select ${second.id}")
+            assertEquals(saved,a.store.alarms)
+            a.tap("Delete selected")
+            assertTrue(a.store.alarms.isEmpty())
+            a.tap("Undo")
+            assertEquals(saved,a.store.alarms)
+        }
+    }
+
     @Test fun quietChannelLinksToItsSystemSettings() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()
@@ -106,7 +123,8 @@ class InlineEditorTest {
             assertEquals(12,result.hour)
             assertEquals(63,result.days)
             a.tap("Expand ${alarm.id}")
-            a.tap("Delete")
+            assertTrue(a.expandedCard!!.performLongClick())
+            a.tap("Delete selected")
             assertTrue(a.store.alarms.isEmpty())
             a.tap("Undo")
             assertEquals(result,a.store.alarms.single())

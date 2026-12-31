@@ -75,11 +75,32 @@ private class Orbit(now: ZonedDateTime) {
 private fun tone(hue: Float, saturation: Float, lightness: Float) =
     ColorUtils.HSLToColor(floatArrayOf(hue,saturation,lightness))
 
+// Shared by the shader and bitmap fallback. Solar altitude is represented by its
+// sine, so the first diffuse light at -18 degrees starts near -0.31.
+internal object Twilight {
+    const val HALF = 512
+    const val SIZE = 2*HALF+1
+    private val warmth = tone(21f,.95f,.68f)
+    private fun ramp(night: Int, day: Int) = IntArray(SIZE) { i ->
+        val h = (i-HALF).toDouble()/HALF
+        val t = ((h+.31)/.52).coerceIn(0.0,1.0)
+        val diffuse = t*t*(3-2*t)
+        // Soften grazing sunlight to avoid a sharp square-root cusp at sunset.
+        val direct = sqrt((h+sqrt(h*h+.0049))/(1+sqrt(1.0049)))
+        val base = ColorUtils.blendARGB(night,day,(.48*diffuse+.52*direct).toFloat())
+        val dusk = (h+.035)/.17
+        ColorUtils.blendARGB(base,warmth,(.105*exp(-dusk*dusk)).toFloat())
+    }
+    val ocean = ramp(tone(228f,.56f,.105f),tone(205f,.76f,.43f))
+    val land = ramp(tone(211f,.42f,.24f),tone(161f,.43f,.69f))
+}
+
 // Keep the land mask on the GPU. Only the camera and sun change between frames.
 @androidx.annotation.RequiresApi(33)
 private class GlobeShader(mask: ByteArray) {
     private val shader = RuntimeShader("""
         uniform shader earth;
+        uniform shader twilight;
         uniform float3 east;
         uniform float3 north;
         uniform float3 front;
@@ -93,11 +114,7 @@ private class GlobeShader(mask: ByteArray) {
             float2 uv = float2(atan(pos.x,pos.z)+3.14159265,acos(clamp(pos.y,-1.0,1.0)));
             float land = earth.eval(uv*229.183118).a;
             float h = dot(pos,sun);
-            float day = smoothstep(-0.16,0.09,h)*(0.54+0.46*sqrt(max(0.0,h)));
-            float3 sea = mix(float3(0.046,0.07,0.164),float3(0.103,0.484,0.757),day);
-            float3 soil = mix(float3(0.139,0.237,0.341),float3(0.557,0.823,0.739),day);
-            float3 rgb = mix(sea,soil,land);
-            rgb = mix(rgb,float3(0.98,0.58,0.418),0.25*max(0.0,1.0-abs(h+0.04)*8.0));
+            float3 rgb = twilight.eval(float2(${Twilight.HALF}.5 + h*${Twilight.HALF}.0,0.5+land)).rgb;
             float edge = 1.0-depth;
             return half4(mix(rgb,float3(0.61,0.895,0.99),edge*edge*edge*0.73),1.0);
         }
@@ -108,6 +125,10 @@ private class GlobeShader(mask: ByteArray) {
         val earth = BitmapShader(bitmap,Shader.TileMode.REPEAT,Shader.TileMode.CLAMP)
         earth.setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
         shader.setInputShader("earth",earth)
+        val colors = Bitmap.createBitmap(Twilight.ocean + Twilight.land,Twilight.SIZE,2,Bitmap.Config.ARGB_8888)
+        val twilight = BitmapShader(colors,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
+        twilight.setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
+        shader.setInputShader("twilight",twilight)
     }
 
     fun bind(camera: Camera, light: Vec, x: Float, y: Float, r: Float): Shader {
@@ -124,16 +145,9 @@ private class GlobeShader(mask: ByteArray) {
 private class GlobeTexture(val size: Int) {
     val bitmap = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
     private val pixels = IntArray(size*size)
-    private val ocean = ramp(tone(228f,.56f,.105f),tone(205f,.76f,.43f))
-    private val land = ramp(tone(211f,.42f,.24f),tone(161f,.43f,.69f))
+    private val ocean = Twilight.ocean
+    private val land = Twilight.land
     private val air = tone(195f,.95f,.8f)
-    private fun ramp(night: Int, day: Int) = IntArray(512) { i ->
-        val h = (i-256)/256f
-        val t = ((h+.16f)/.25f).coerceIn(0f,1f)
-        val lit = t*t*(3-2*t)*(.54f+.46f*sqrt(max(0f,h)))
-        val base = ColorUtils.blendARGB(night,day,lit)
-        ColorUtils.blendARGB(base,tone(18f,.94f,.7f),.25f*max(0f,1-abs(h+.04f)*8))
-    }
     // Invert the camera at each visible texel. No trigonometry in the inner loop.
     private val lat = IntArray(8193) { (acos((it-4096)/4096.0)*H/PI).toInt().coerceAtMost(H-1)*W }
     private val angle = IntArray(2049) { (atan(it/2048.0)*H/PI).roundToInt() }
@@ -161,7 +175,7 @@ private class GlobeTexture(val size: Int) {
                 val z = r.z*h + u.z*v + f.z*depth
                 val coverage = mask[lat[(4096+4096*y).roundToInt()] + longitude(x,z)].toInt() and 255
                 val altitude = x*light.x + y*light.y + z*light.z
-                val shade = (256+256*altitude).toInt().coerceIn(0,511)
+                val shade = (Twilight.HALF+.5+Twilight.HALF*altitude).toInt().coerceIn(0,Twilight.SIZE-1)
                 val base = when (coverage) {
                     0 -> ocean[shade]
                     255 -> land[shade]
@@ -197,8 +211,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private val ink = colors.primary
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val route = Path()
-    private val dayDots=FloatArray(geography.dots.size*2)
-    private val nightDots=FloatArray(geography.dots.size*2)
+    private val dots=FloatArray(geography.dots.size*2)
     private val selectedColor=tone(18f,.94f,.54f)
     private val pinColor=tone(214f,.8f,.32f)
     private val bounds = RectF()
@@ -407,22 +420,19 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
             bounds.set(-1f,-1f,1f,1f)
             canvas.drawBitmap(texture.bitmap,null,bounds,brush)
         }
-        var day=0
-        var night=0
+        var count=0
         for (p in geography.dots) {
             if ((p dot camera.front)<.15) continue
             val x=(p dot camera.right).toFloat()
             val y=-(p dot camera.up).toFloat()
-            if ((p dot light)>0) { dayDots[day++]=x; dayDots[day++]=y }
-            else { nightDots[night++]=x; nightDots[night++]=y }
+            dots[count++]=x
+            dots[count++]=y
         }
         brush.color=Color.WHITE
         brush.strokeWidth=.009f
         brush.strokeCap=Paint.Cap.ROUND
-        brush.alpha=74
-        canvas.drawPoints(dayDots,0,day,brush)
-        brush.alpha=48
-        canvas.drawPoints(nightDots,0,night,brush)
+        brush.alpha=58
+        canvas.drawPoints(dots,0,count,brush)
         pins.getOrNull(current)?.let { active ->
             routes(canvas)
             for (pin in pins) if (pin!=active && pin!=home) marker(canvas,pin,false)

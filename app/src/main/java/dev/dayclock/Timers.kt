@@ -6,7 +6,6 @@ import android.widget.LinearLayout
 import smallthingz.ui.components.NativeDeterminateLinearProgress
 import smallthingz.ui.components.NativeDurationWheelView
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.icons.MaterialRoundedIcon
 import smallthingz.ui.text.NativeTypographyRole
 import java.util.Date
 
@@ -43,22 +42,16 @@ fun ClockActivity.timers() {
     val single = timers.size == 1
     if (single) timerSpace(2f)
     for (timer in timers) {
-        val ready = !timer.running && (timer.left >= timer.duration || timer.left == 0L)
+        val ready = !timer.running && timer.left == timer.duration
         val title = listOfNotNull(
             timer.label.takeIf { it.isNotBlank() },
-            when {
-                timer.running -> "Ends ${time.format(Date(timer.wallEnd))}"
-                !ready -> "Paused"
-                else -> null
-            }
+            if (timer.running) "Ends ${time.format(Date(timer.wallEnd))}" else null
         ).joinToString(" · ")
         val remaining = digits("", if (single) 76 else 44)
         val density = resources.displayMetrics.density
         val ink = ui.colors.primary
         val track = ui.colors.surfaceContainerHighest
-        val progress = NativeDeterminateLinearProgress(this, ink, track, density).apply {
-            if (ready) visibility = android.view.View.INVISIBLE
-        }
+        val progress = if (ready) null else NativeDeterminateLinearProgress(this, ink, track, density)
         var shown = -1L
         fun display() {
             val left = timer.remaining()
@@ -68,7 +61,7 @@ fun ClockActivity.timers() {
                 shown = seconds
             }
             val fraction = left.toFloat() / maxOf(timer.duration, timer.left)
-            progress.bind(fraction, ink, track, density, timer.end, left == 0L)
+            progress?.bind(fraction, ink, track, density, timer.end, left == 0L)
         }
         if (timer.running) tick(200, ::display) else display()
         val action = when {
@@ -76,29 +69,32 @@ fun ClockActivity.timers() {
             ready -> "Start"
             else -> "Resume"
         }
-        val reset = ui.command("Reset", enabled = timer.running || timer.left != timer.duration) { store.reset(timer.id) }
-        val toggle = playControl(action, timer.running) {
-            if (timer.running) store.pause(timer.id) else store.resume(timer.id)
-        }
-        val extend = ui.command("+1 min") { store.extend(timer.id) }
-        val cell = maxOf(reset.preferredWidth(false), toggle.preferredWidth(true), extend.preferredWidth(false))
-        val controls = if (cell * 3 <= dp(minOf(620,resources.configuration.screenWidthDp) - if (single) 48 else 80))
-            line(reset, toggle, extend) else stack(toggle, line(reset, extend))
         val description = timer.label.ifBlank { countdownText(timer.duration / 1000) }
-        val remove = ui.action(MaterialRoundedIcon.Delete, "Delete timer $description") { store.delete(timer.id) }
-        val readout = if (title.isBlank()) remaining else stack(ui.text(title, NativeTypographyRole.BODY_MEDIUM, muted = true), remaining, gap = 0)
-        val heading = withEnd(readout, remove, dp(48))
-        if (single) {
-            add(heading, 16)
-            add(progress, 8)
-            timerSpace(1f)
-            add(controls, 16)
-        } else {
-            add(outlinedSection(stack(heading, progress, controls, gap = 12).apply {
-                setPadding(dp(16), dp(12), dp(16), dp(12))
-            }).apply { tag = timer.id })
+        val readout = stack(gap=0).apply {
+            setOnLongClickListener { selectCard(timer.id); true }
+            if (title.isNotEmpty()) addView(ui.text(title, NativeTypographyRole.BODY_MEDIUM, muted=true), -1, -2)
+            addView(remaining,-1,-2)
+            if (progress != null) addView(progress,-1,-2)
+            setPaddingRelative(dp(18),dp(14),dp(if (selecting) 56 else 18),dp(14))
         }
+        val card = itemSection(readout).apply { tag=timer.id }
+        if (!selecting) {
+            val toggle = playControl(action, timer.running) {
+                if (timer.running) store.pause(timer.id) else store.resume(timer.id)
+            }
+            val controls = if (ready) toggle else line(ui.command("Reset") { store.reset(timer.id) },toggle)
+            if (!single) {
+                card.addRow(stack(controls).apply { setPadding(dp(12),0,dp(12),dp(12)) })
+            } else {
+                add(selectable(card,timer.id,description),16)
+                timerSpace(1f)
+                add(controls,16)
+                continue
+            }
+        }
+        add(selectable(card,timer.id,description),12)
     }
+    if (single && selecting) timerSpace(2f)
 }
 
 fun ClockActivity.addTimer() = page("New timer") { timerEditor() }
@@ -141,7 +137,7 @@ private fun ClockActivity.timerEditor() {
     }
     body.setPadding(dp(16),dp(8),dp(16),controlInset())
     timerSpace(4f)
-    add(outlinedSection(wheel, choices).apply {
+    add(itemSection(wheel, choices).apply {
         addRow(name, NativeGroupLayout.LayoutParams(-1, -2).apply { dividerTop = true })
     }, 0)
     timerSpace(1f)

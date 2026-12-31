@@ -43,10 +43,6 @@ fun dueDay(target: Long): String {
 }
 
 
-internal fun ClockActivity.alarmSection(vararg rows: View) = ui.group(*rows).apply {
-    setPaletteImmediately(ui.colors.surfaceContainer, ui.colors.border)
-}
-
 internal fun ClockActivity.alarmHeader(content: View, expanded: Boolean, click: () -> Unit) = LinearLayout(this).apply {
     addView(content,LinearLayout.LayoutParams(0,-2,1f))
     val arrow = ui.action(MaterialRoundedIcon.ArrowDropDown,if (expanded) "Collapse alarm" else "Expand alarm",click=click)
@@ -59,9 +55,11 @@ internal fun ClockActivity.alarmHeader(content: View, expanded: Boolean, click: 
 }
 
 fun ClockActivity.alarms() {
-    val all = store.alarms.sortedBy { it.hour * 60 + it.minute }
+    val saved = store.alarms
+    val unsaved = editing?.takeIf { draft -> selecting && saved.none { it.id == draft.id } }
+    val all = (saved + listOfNotNull(unsaved?.let(store::previewEdit))).sortedBy { it.hour * 60 + it.minute }
     val next = all.filter { it.enabled }.minByOrNull { it.next }
-    val draft = editing
+    val draft = editing.takeUnless { selecting }
     if (draft != null && all.none { it.id == draft.id }) addEditor(draft)
     if (all.isEmpty() && draft != null) return
     if (all.isEmpty()) {
@@ -81,7 +79,7 @@ fun ClockActivity.alarms() {
         add(date,0)
         return
     }
-    if (next != null) warnings()
+    if (next != null && !selecting) warnings()
     all.forEach { a ->
         if (draft?.id == a.id) {
             addEditor(draft)
@@ -91,7 +89,7 @@ fun ClockActivity.alarms() {
         val schedule = repeatLabel(a.days)
         val label = a.label.trim().takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) || it.equals(schedule,true) }
         val heading = listOfNotNull(label,schedule.takeIf { a.days != 0 || !a.enabled }).joinToString(" · ")
-        val toggle = NativeToggleRow(this,View(this),null,NativeMaterialSwitchView(this,ui.colors,a.enabled)) { enabled ->
+        val toggle = if (selecting) null else NativeToggleRow(this,View(this),null,NativeMaterialSwitchView(this,ui.colors,a.enabled)) { enabled ->
             store.save(a.copy(enabled = enabled))
         }.apply {
             contentDescription = "Alarm $value ${a.label}"
@@ -103,15 +101,16 @@ fun ClockActivity.alarms() {
             titleView.maxLines = 1
             titleView.setAutoSizeTextTypeUniformWithConfiguration(16,36,1,android.util.TypedValue.COMPLEX_UNIT_SP)
             detailView.maxLines = 3
-            setAccessory(toggle,FrameLayout.LayoutParams(dp(80),-2))
+            if (toggle != null) setAccessory(toggle,FrameLayout.LayoutParams(dp(80),-2))
         }
         fun refreshTime() {
             val due = if (a.snoozed) "Snoozed" else dueDay(a.next)
             val detail = listOfNotNull(heading.takeIf { it.isNotEmpty() },
                 if (a.enabled) "$due · In ${until(a.next).replace(' ','\u00A0')}" else null).joinToString("\n")
-            row.bind(value.clockFace(.43f),detail) { editAlarm(a,animate=true) }
+            row.bind(value.clockFace(.43f),detail) { if (selecting) selectCard(a.id) else editAlarm(a,animate=true) }
             row.contentDescription = "Edit $value, $detail"
         }
+        row.setOnLongClickListener { selectCard(a.id); true }
         if (a.enabled) tick(60_000,::refreshTime) else refreshTime()
         val extras = when {
             a.snoozed -> ui.command("Cancel snooze  ·  " + DateFormat.getTimeFormat(this).format(Date(a.next))) {
@@ -123,8 +122,8 @@ fun ClockActivity.alarms() {
             a.days != 0 && a == next -> ui.command("Skip next") { store.skip(a.id) }
             else -> null
         }
-        val header = alarmHeader(row,false) { editAlarm(a,animate=true) }
-        val card = if (extras == null) alarmSection(header) else alarmSection(header,extras)
+        val header = if (selecting) withEnd(row,View(this),dp(48)) else alarmHeader(row,false) { editAlarm(a,animate=true) }
+        val card = if (selecting || extras == null) itemSection(header) else itemSection(header,extras)
         card.apply {
             if (a.id == savedId) {
                 savedId = null
@@ -132,6 +131,6 @@ fun ClockActivity.alarms() {
                 post { announceForAccessibility("Alarm saved") }
             }
         }
-        add(card,10)
+        add(selectable(card,a.id,"Alarm $value ${a.label}"),10)
     }
 }

@@ -158,19 +158,27 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     private fun edit(id: String, change: (Countdown) -> Countdown) =
         write(alarms, timers.map { if (it.id == id) change(it) else it }, alerts - id)
 
-    fun extend(id: String) = edit(id) { it.extended() }
     fun pause(id: String) = edit(id) { it.copy(left = it.remaining(), end = 0, wallEnd = 0) }
     fun resume(id: String) = edit(id) {
         if (it.running) it else it.runFor(if (it.left > 0) it.left else it.duration, elapsedRealtime(), wallTime())
     }
     fun reset(id: String) = edit(id) { it.copy(left = it.duration, end = 0, wallEnd = 0) }
-    fun restoreDeleted(alarm: Alarm) {
-        if (alarms.any { it.id == alarm.id }) return
-        val restored = if (alarm.enabled && alarm.next <= wallTime()) alarm.scheduled(wallTime()) else alarm
-        write(alarms + restored, timers, alerts)
+    fun restoreDeleted(batch: DeletedItems) {
+        val existing = alarms
+        val current = timers
+        val now = wallTime()
+        val restored = batch.alarms.filterNot { a -> existing.any { it.id == a.id } }.map {
+            if (it.enabled && it.next <= now) it.scheduled(now) else it
+        }
+        val resumed = batch.timers.filterNot { t -> current.any { it.id == t.id } }.map {
+            if (it.running && it.remaining() == 0L) it.copy(left=it.duration,end=0,wallEnd=0) else it
+        }
+        write(existing + restored, current + resumed, alerts)
     }
 
-    fun delete(id: String) = write(alarms.filterNot { it.id == id }, timers.filterNot { it.id == id }, alerts - id)
+    fun delete(id: String) = delete(setOf(id))
+
+    fun delete(ids: Set<String>) = write(alarms.filterNot { it.id in ids }, timers.filterNot { it.id in ids }, alerts - ids)
 
     fun dismiss(id: String) {
         if (id in ringing) reset(id)

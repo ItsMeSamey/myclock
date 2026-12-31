@@ -72,7 +72,7 @@ data class Countdown(
     val id: String = UUID.randomUUID().toString(),
     val duration: Long, val label: String = "",
     val end: Long = 0, val left: Long = duration, val wallEnd: Long = 0
-) {
+) : java.io.Serializable {
     val running get() = end != 0L
     fun remaining(now: Long = android.os.SystemClock.elapsedRealtime()) =
         if (running) (end - now).coerceAtLeast(0) else left

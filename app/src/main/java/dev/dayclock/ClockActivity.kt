@@ -32,7 +32,9 @@ class ClockActivity : ComponentActivity() {
     var editorDetails: smallthingz.ui.components.NativeExpansionView? = null
     var animateEditor = false
     var savedId: String? = null
-    var deleted: Alarm? = null
+    var deleted: DeletedItems? = null
+    internal val selectedIds = linkedSetOf<String>()
+    internal val selecting get() = selectedIds.isNotEmpty()
     var undoUntil = 0L
     private var writingAlarm = false
     private var returnOffset = 0
@@ -78,15 +80,28 @@ class ClockActivity : ComponentActivity() {
         card.visible(false)
     }
 
-    fun deleteAlarm() {
-        val alarm = editing ?: return
+    internal fun selectCard(id: String) {
         hideKeyboard()
-        editing = null
-        offsets[0] = returnOffset
-        val live = store.alarms.find { it.id == alarm.id } ?: return render()
-        deleted = live
+        offsets[tab] = scroller?.scrollY ?: 0
+        if (!selectedIds.add(id)) selectedIds.remove(id)
+        render()
+    }
+
+    private fun clearSelection() {
+        offsets[tab] = scroller?.scrollY ?: 0
+        selectedIds.clear()
+        render()
+    }
+
+    private fun deleteSelection() {
+        val ids = selectedIds.toSet()
+        val batch = DeletedItems(store.alarms.filter { it.id in ids }, store.timers.filter { it.id in ids })
+        selectedIds.clear()
+        if (editing?.id in ids) editing = null
+        if (batch.count == 0) return render()
+        deleted = batch
         undoUntil = android.os.SystemClock.elapsedRealtime() + 10000
-        store.delete(live.id)
+        store.delete(ids)
     }
 
     fun hideKeyboard() {
@@ -97,6 +112,10 @@ class ClockActivity : ComponentActivity() {
     private var scroller: ScrollView? = null
     private val offsets = IntArray(4)
     fun switchTab(index: Int) {
+        if (selecting) {
+            if (index == tab) return clearSelection()
+            selectedIds.clear()
+        }
         if (index == tab) { scroller?.smoothScrollTo(0,0); return }
         if (editing != null) finishEdit() else hideKeyboard()
         offsets[tab] = scroller?.scrollY ?: 0
@@ -118,7 +137,8 @@ class ClockActivity : ComponentActivity() {
     override fun onPostCreate(state: Bundle?) {
         super.onPostCreate(state)
         @Suppress("DEPRECATION")
-        deleted = state?.getSerializable("deleted") as? Alarm
+        deleted = state?.getSerializable("deleted") as? DeletedItems
+        state?.getStringArrayList("selection")?.let { selectedIds.addAll(it) }
         undoUntil = state?.getLong("undoUntil") ?: 0L
 
         @Suppress("DEPRECATION")
@@ -128,6 +148,7 @@ class ClockActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
+        if (selecting) outState.putStringArrayList("selection", ArrayList(selectedIds))
 
         deleted?.let { outState.putSerializable("deleted",it); outState.putLong("undoUntil",undoUntil) }
         editing?.let { outState.putSerializable("alarmDraft", it) }
@@ -139,6 +160,7 @@ class ClockActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.hasExtra("tab")) {
             if (editing != null) finishEdit()
+            selectedIds.clear()
             pages.clear()
             tab = intent.getIntExtra("tab", 0).coerceIn(destinations.indices)
             render()
@@ -193,6 +215,7 @@ class ClockActivity : ComponentActivity() {
     }
 
     fun back() {
+        if (selecting) return clearSelection()
         leases.filterIsInstance<smallthingz.ui.common.DropdownGroup>().firstOrNull { it.isExpanded }?.let {
             it.dismiss()
             return
@@ -234,7 +257,7 @@ class ClockActivity : ComponentActivity() {
         editorDetails = null
         ui = ScreenControls(this, themeMode)
         val page = pages.lastOrNull()
-        pop.isEnabled = page != null || (tab == 0 && editing != null)
+        pop.isEnabled = selecting || page != null || (tab == 0 && editing != null)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val editor = page == null && tab == 0 && editing != null
         val style = NativeToolbarStyle.Compact
@@ -244,14 +267,16 @@ class ClockActivity : ComponentActivity() {
                 accessibilityAction.tag = label
             }
         val leading = when {
+            selecting -> action(MaterialRoundedIcon.Close,"Clear selection",::clearSelection)
             page != null -> action(MaterialRoundedIcon.ArrowBack,"Back",click=::back)
             else -> View(this)
         }
         val trailing = when {
+            selecting -> action(MaterialRoundedIcon.Delete,"Delete selected",::deleteSelection)
             page == null && tab == 0 -> action(MaterialRoundedIcon.Settings,"Alarm settings",click=::settings)
             else -> View(this)
         }
-        val title = page?.first ?: destinations[tab]
+        val title = if (selecting) "${selectedIds.size} selected" else page?.first ?: destinations[tab]
         val heading = ui.text(title,style.centeredTitleRole).apply { isAccessibilityHeading = true }
         root.addView(NativeCenteredTopBarLayout(this,resources.displayMetrics.density,
             leading,heading,trailing,style,useCompactActions=true),-1,-2)
@@ -277,7 +302,7 @@ class ClockActivity : ComponentActivity() {
             stage.addView(plus,recipe.layoutParams(this).apply { width=dp(60); height=dp(60) })
             leases.add(recipe.bindScrollClearance(plus,body))
         }
-        if (page==null) when(tab) {
+        if (page==null && !selecting) when(tab) {
             0 -> if(!editor) floating("Add alarm") { editAlarm(animate=true) }
             1 -> floating("Add city",::addCity)
             2 -> if(store.timers.isNotEmpty()) floating("Add timer",::addTimer)
@@ -292,7 +317,7 @@ class ClockActivity : ComponentActivity() {
                     setMargins(dp(16),dp(8),dp(16),controlInset())
                 })
             }
-            if (tab == 0) undoBar()?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),0,dp(16),dp(4)) }) }
+            if (!selecting && (tab == 0 || tab == 2)) undoBar(tab)?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),0,dp(16),dp(4)) }) }
             root.addView(navigation(tab) { root.post { switchTab(it) } },-1,-2)
             val offset = offsets[tab]
             val card = expandedCard
