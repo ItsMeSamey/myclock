@@ -35,7 +35,8 @@ Find APKs in `app/build/outputs/apk/`. The release build uses R8 and needs your 
 
 - Tap Snooze for 15 minutes or swipe from its center. Up selects 45, right 30, left 10 and down 5. Release to confirm or drag back to cancel. Tap any number directly. Notification snooze uses 15 minutes. Alarm vibration is a global switch in Settings.
 
-- Tap the time or arrow to expand an alarm. Tap a day to toggle it. Swipe to flip each day crossed once, even when you double back. Clear all days for a one-time alarm. Save keeps an off alarm off.
+- Tap the time or arrow to expand an alarm. Tap a day to toggle it. Swipe to flip each day crossed once, even when you double back. Clear all days for a one-time alarm. Spin the hour and minute wheels. Changes apply immediately. Editing an off alarm keeps it off. Tap the trash icon to remove an alarm.
+- Launchers supporting the Launcher3 clock metadata can move the icon hands. Other launchers display the static mark.
 - Alarms fade from silent to the system alarm volume over 60 seconds, then ring for nine more minutes. Timers sound immediately. If both ring together, the wake alarm takes priority. The timer keeps its own deadline. If Android blocks the foreground service, the backup notification uses its channel sound without the fade.
 - Colors use the SmallThingz Material 3 scheme with dynamic colors on Android 12 and later.
 - Open the gear on Alarms to check notifications, exact scheduling, volume and lock screen permissions. Use the 15-second test with the screen locked. Android may delay alarms if exact scheduling is disabled.

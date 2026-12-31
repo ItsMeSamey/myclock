@@ -35,21 +35,17 @@ class ClockTest {
         assertEquals(tomorrow, store.alarms.single().next)
     }
 
-    @Test fun editorRejectsInvalidMinutesAndRestoresDraft() {
+    @Test fun editorPersistsMinuteAndLabelAcrossRecreation() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
             val a = controller.get()
             a.editAlarm()
             val row = a.expandedCard!!
-            val minutes = row.findViewWithTag<android.widget.EditText>("Minute")!!
-            minutes.setText("66")
-            assertFalse(row.findViewWithTag<android.view.View>("Save")!!.isEnabled)
-            minutes.setText("43")
-            assertTrue(row.findViewWithTag<android.view.View>("Save")!!.isEnabled)
+            row.findViewWithTag<smallthingz.ui.components.NativeDurationWheelView>("Minute").onDurationChanged!!(43*60)
             (row.findViewWithTag<android.widget.EditText>("Name")!!).setText("Flight")
             controller.recreate()
             assertEquals("Flight",controller.get().editing?.label)
             assertEquals(43,controller.get().editing?.minute)
-            assertTrue(controller.get().store.alarms.isEmpty())
+            assertEquals(43,controller.get().store.alarms.single().minute)
         }
     }
 

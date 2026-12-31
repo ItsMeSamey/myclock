@@ -1,13 +1,14 @@
 package dev.dayclock
 
 import android.text.format.DateFormat
-import smallthingz.ui.text.NativeTypographyRole.*
 import java.time.*
 import java.time.format.TextStyle
 import java.util.*
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import smallthingz.ui.icons.MaterialRoundedIcon
 import android.widget.ImageView
 import smallthingz.ui.components.*
 import java.time.format.DateTimeFormatter
@@ -42,12 +43,21 @@ fun dueDay(target: Long): String {
 }
 
 
+internal fun ClockActivity.alarmHeader(content: View, expanded: Boolean, click: () -> Unit) = LinearLayout(this).apply {
+    addView(content,LinearLayout.LayoutParams(0,-2,1f))
+    val arrow = ui.action(MaterialRoundedIcon.ArrowDropDown,if (expanded) "Collapse alarm" else "Expand alarm",click=click)
+    arrow.accessibilityAction.tag = if (expanded) "Done" else "Open dropdown"
+    if (expanded) {
+        arrow.rotation = 180f
+    }
+    addView(arrow,LinearLayout.LayoutParams(dp(48),dp(48)).apply { topMargin=dp(24) })
+}
+
 fun ClockActivity.alarms() {
     val all = store.alarms.sortedBy { it.hour * 60 + it.minute }
     val next = all.filter { it.enabled }.minByOrNull { it.next }
     val draft = editing
-    if (draft != null && all.none { it.id == draft.id }) addEditor(draft,null)
-    if (hasDraft("")) add(ui.command("Resume draft") { editAlarm(animate=true) },8)
+    if (draft != null && all.none { it.id == draft.id }) addEditor(draft)
     if (all.isEmpty() && draft != null) return
     if (all.isEmpty()) {
         val dial = Dial(ui.colors)
@@ -66,27 +76,16 @@ fun ClockActivity.alarms() {
         add(date,0)
         return
     }
-    if (draft == null) {
-        if (next != null) warnings()
-    }
+    if (next != null) warnings()
     all.forEach { a ->
         if (draft?.id == a.id) {
-            addEditor(draft,a)
+            addEditor(draft)
             return@forEach
         }
         val value = time(a)
-        val title = digits(value,if(a==next) 48 else 40,!a.enabled).apply {
-            text = value.clockFace(.43f)
-            if (a==next) setTextColor(ui.colors.primary)
-        }
         val schedule = repeatLabel(a.days)
-        val name = if (hasDraft(a.id)) "Draft" else a.label.trim()
-        val label = name.takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) || it.equals(schedule,true) }
-        val info = title.apply {
-            tag = "Expand ${a.id}"
-            contentDescription = listOfNotNull("Edit $value",label,schedule).joinToString(", ")
-            setOnClickListener { editAlarm(a,animate=true) }
-        }
+        val label = a.label.trim().takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) || it.equals(schedule,true) }
+        val heading = listOfNotNull(label,schedule.takeIf { a.days != 0 || !a.enabled }).joinToString(" · ")
         val toggle = NativeToggleRow(this,View(this),null,NativeMaterialSwitchView(this,ui.colors,a.enabled)) { enabled ->
             store.save(a.copy(enabled = enabled))
         }.apply {
@@ -94,13 +93,21 @@ fun ClockActivity.alarms() {
             bindToggle(a.enabled,true,ui.colors)
             leases.add(this)
         }
-        val open = ui.action(smallthingz.ui.icons.MaterialRoundedIcon.ArrowDropDown,"Expand $value") { editAlarm(a,animate=true) }
-        val actions = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(toggle,dp(80),-2)
-            addView(open,dp(44),dp(48))
+        val row = NativeSettingsRow(this,ui.colors.settingsControls,NativeSettingsRowStyle(titleSizeSp=36f,minHeightDp=96f,endPaddingDp=0f,minTextWidthDp=88f)).apply {
+            tag = "Expand ${a.id}"
+            titleView.maxLines = 1
+            titleView.setAutoSizeTextTypeUniformWithConfiguration(16,36,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+            detailView.maxLines = 3
+            setAccessory(toggle,FrameLayout.LayoutParams(dp(80),-2))
         }
-        val content = withEnd(info,actions)
+        fun refreshTime() {
+            val due = if (a.snoozed) "Snoozed" else dueDay(a.next)
+            val detail = listOfNotNull(heading.takeIf { it.isNotEmpty() },
+                if (a.enabled) "$due · In ${until(a.next).replace(' ','\u00A0')}" else null).joinToString("\n")
+            row.bind(value.clockFace(.43f),detail) { editAlarm(a,animate=true) }
+            row.contentDescription = "Edit $value, $detail"
+        }
+        if (a.enabled) tick(60_000,::refreshTime) else refreshTime()
         val extras = when {
             a.snoozed -> ui.command("Cancel snooze  ·  " + DateFormat.getTimeFormat(this).format(Date(a.next))) {
                 store.cancelSnooze(a.id)
@@ -111,24 +118,15 @@ fun ClockActivity.alarms() {
             a.days != 0 && a == next -> ui.command("Skip next") { store.skip(a.id) }
             else -> null
         }
-        val heading = listOfNotNull(label,schedule.takeIf { a.days!=0 || !a.enabled }).joinToString("  ·  ")
-        val caption = heading.takeIf { it.isNotEmpty() }?.let { ui.text(it,TITLE_MEDIUM,muted=!a.enabled) }
-        caption?.setOnClickListener { editAlarm(a,animate=true) }
-        val details = ui.text("",BODY_MEDIUM,singleLine=false,muted=true)
-        if (a.enabled) tick(60_000) {
-            val due=if(a.snoozed) "Snoozed" else dueDay(a.next)
-            details.setText("$due  ·  In ${until(a.next)}")
-        }
-        details.setOnClickListener { editAlarm(a,animate=true) }
-        val footer=if(extras==null) details else withEnd(details,extras)
-        val card = stack(*listOfNotNull(caption,content,footer.takeIf { a.enabled }).toTypedArray(),gap=0).apply {
+        val header = alarmHeader(row,false) { editAlarm(a,animate=true) }
+        val card = if (extras == null) ui.group(header) else joined(header,extras)
+        card.apply {
             if (a.id == savedId) {
                 savedId = null
                 tag = "Saved alarm"
                 post { announceForAccessibility("Alarm saved") }
             }
-            setPadding(dp(20),dp(16),dp(8),dp(if (extras == null) 18 else 8))
         }
-        add(ui.group(card),10)
+        add(card,10)
     }
 }

@@ -11,10 +11,12 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.core.view.doOnAttach
+import androidx.core.view.doOnDetach
 import smallthingz.ui.common.ScreenControls
+import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.components.NativeThemeMode
 import smallthingz.ui.icons.MaterialRoundedIcon
 import smallthingz.ui.icons.MaterialRoundedIconDrawable
 import java.util.Date
@@ -38,7 +40,7 @@ class RingActivity : Activity() {
         val alerts = store.alerts
         if (alerts.isEmpty()) return finish()
         controls?.close()
-        val ui = materialScreen(NativeThemeMode.DARK)
+        val ui = ScreenControls(this, clockTheme())
         controls = ui
         val alarms = store.alarms.associateBy { it.id }
         val timers = store.timers.associateBy { it.id }
@@ -60,9 +62,9 @@ class RingActivity : Activity() {
                 gravity = Gravity.CENTER
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
-                setTextColor(ui.colors.primary)
+                setTextColor(ui.colors.onSurfaceVariant)
                 val icon = getDrawable(if (timer == null) R.drawable.ic_alarm else R.drawable.ic_hourglass_empty)
-                    ?.mutate()?.apply { setTint(ui.colors.primary) }
+                    ?.mutate()?.apply { setTint(ui.colors.onSurfaceVariant) }
                 compoundDrawablePadding = dp(8)
                 setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
             }
@@ -85,10 +87,9 @@ class RingActivity : Activity() {
             body.addView(action, LinearLayout.LayoutParams(size, if (timer == null) size else dp(64)).apply {
                 topMargin = dp(if (compact) 20 else 36)
             })
-            val dismiss = ui.command("Dismiss", true) { if (store.alerts[id] == at) store.dismiss(id) }.apply {
-                bind("Dismiss", true, ui.colors.primaryContainer, ui.colors.onPrimaryContainer)
+            val dismiss = ui.ringTonal(this, "Dismiss") { if (store.alerts[id] == at) store.dismiss(id) }.apply {
                 setLeadingIcon(MaterialRoundedIconDrawable(MaterialRoundedIcon.Close,
-                    resources.displayMetrics.density, ui.colors.onPrimaryContainer))
+                    resources.displayMetrics.density, ui.colors.buttonPalette.onTonal))
             }
             body.addView(dismiss, LinearLayout.LayoutParams(width, dp(64)).apply {
                 topMargin = dp(if (timer != null) 12 else if (compact) 28 else 44)
@@ -106,3 +107,10 @@ class RingActivity : Activity() {
         super.onDestroy()
     }
 }
+
+internal fun ScreenControls.ringTonal(context: android.content.Context, label: String, click: () -> Unit) =
+    NativeMaterialButtonView(context, appearance.buttons.tonal, theme.textDensity,
+        theme.sharedFontResolver, onClick = click).apply {
+        bind(label, true, colors.buttonPalette)
+        doOnAttach { doOnDetach { close() } }
+    }

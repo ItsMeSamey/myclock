@@ -13,14 +13,11 @@ import kotlin.math.abs
 
 internal fun DayOfWeek.bit() = 1 shl (value - 1)
 
-internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View {
+internal fun ClockActivity.repeatDays(initial: Int, change: (Int, Boolean) -> Unit): View {
     val locale = resources.configuration.locales[0]
     val start = WeekFields.of(locale).firstDayOfWeek
     val days = List(7) { start.plus(it.toLong()) }
-    val style = NativeChoiceStyle(
-        outlined = false, radiusDp = 0f, horizontalPaddingDp = 0f, minHeightDp = 48f,
-        textStyle = NativeTextStyle(14f, weight = 500), selectedTextStyle = NativeTextStyle(14f, weight = 700)
-    )
+    val style = NativeChoiceStyle(horizontalPaddingDp=0f,outlined=false)
     val chips = days.map { day ->
         NativeChip(this,ui.colors.settingsControls,style).apply {
             tag = day.name
@@ -33,19 +30,17 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View
         }
     }
     var mask = initial
-    fun select(value: Int) {
+    fun select(value: Int, commit: Boolean = true) {
         mask = value
         chips.forEachIndexed { index, chip -> chip.bindChecked(mask and days[index].bit() != 0) }
-        change(mask)
+        change(mask,commit)
     }
     chips.forEachIndexed { i, chip ->
         chip.onActivationRequest = { select(mask xor days[i].bit()); true }
     }
-    val strip = ui.appearance.groupSurfaces.settingsChoices.create(this).apply {
-        setRowOrientation(LinearLayout.HORIZONTAL)
-        ui.appearance.groupSurfaces.settingsChoices.bindImmediately(this,ui.colors)
-        chips.forEachIndexed { index, chip ->
-            addRow(chip,NativeGroupLayout.LayoutParams(0,dp(48),1f).apply { dividerStart = index > 0 })
+    val strip = LinearLayout(this).apply {
+        chips.forEach { chip ->
+            addView(chip,LinearLayout.LayoutParams(0,dp(48),1f).apply { setMargins(dp(1),0,dp(1),0) })
         }
     }
     val slop = ViewConfiguration.get(this).scaledTouchSlop
@@ -98,7 +93,7 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                     if (!cancelled && crossed == 0) cancelTap(e)
-                    if (crossed != 0 && mask != before) select(before)
+                    if (crossed != 0 && mask != before) select(before,false)
                     cancelled = true
                     parent.requestDisallowInterceptTouchEvent(false)
                 }
@@ -109,9 +104,10 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View
                     if (e.actionMasked == MotionEvent.ACTION_UP) parent.requestDisallowInterceptTouchEvent(false)
                     val value = before xor crossed
                     if (crossed != 0 && value != mask) {
-                        select(value)
+                        select(value,false)
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
+                    if (crossed != 0 && e.actionMasked == MotionEvent.ACTION_UP) change(mask,true)
                 }
             }
             return cancelled || crossed != 0 || super.dispatchTouchEvent(e)

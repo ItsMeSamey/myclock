@@ -1,0 +1,23 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/reverb_brand_plate"/>
+    <foreground>
+        <layer-list>
+            <item android:drawable="@drawable/launcher_face"/>
+            <!-- Launcher3 sends minutes. RotateDrawable maps 10000 levels to toDegrees. -->
+            <item>
+                <rotate android:pivotX="50%" android:pivotY="53.703704%" android:fromDegrees="0" android:toDegrees="5000">
+                    <vector android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+                        <path android:strokeColor="@color/reverb_brand_surface" android:strokeWidth="5.6" android:strokeLineCap="round" android:pathData="M54,58 V46.5"/>
+                    </vector>
+                </rotate>
+            </item>
+            <item>
+                <rotate android:pivotX="50%" android:pivotY="53.703704%" android:fromDegrees="0" android:toDegrees="60000">
+                    <vector android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+                        <path android:strokeColor="@color/reverb_brand_surface" android:strokeWidth="5.6" android:strokeLineCap="round" android:pathData="M54,58 V42"/>
+                    </vector>
+                </rotate>
+            </item>
+        </layer-list>
+    </foreground>
+</adaptive-icon>

@@ -97,10 +97,13 @@ fun ClockActivity.tonal(label: String, click: () -> Unit) =
         leases.add(this)
     }
 
-val materialAppearance = NativeUiAppearance(colorScheme = NativeColorScheme)
+fun Context.clockTheme() = NativeThemeMode.valueOf(alarmSettings().getString("theme", "SYSTEM")!!)
 
-fun android.app.Activity.materialScreen(mode: NativeThemeMode) =
-    ScreenControls(this, mode, ControlTheme.resolve(this, mode, materialAppearance))
+fun Context.setClockTheme(mode: NativeThemeMode) {
+    alarmSettings().edit().putString("theme", mode.name).apply()
+    ClockWidget.refresh(this)
+    AlarmWidget.refresh(this)
+}
 
 fun ClockActivity.joined(vararg rows: View): NativeGroupLayout {
     val surface = ui.appearance.groupSurfaces.settingsGroup

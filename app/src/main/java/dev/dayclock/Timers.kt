@@ -39,7 +39,7 @@ fun ClockActivity.timers() {
         val remaining = digits("", if (index == 0) 76 else 46).apply { gravity = Gravity.CENTER }
         val density = resources.displayMetrics.density
         val ink = ui.colors.primary
-        val track = ui.colors.primaryContainer
+        val track = ui.colors.surfaceContainerHighest
         val progress = NativeDeterminateLinearProgress(this, ink, track, density)
         var shown = -1L
         fun display() {
@@ -60,7 +60,7 @@ fun ClockActivity.timers() {
         }
         val controls = line(
             ui.command("Reset", enabled = !ready) { store.reset(timer.id) },
-            ui.command(action, filled = true) {
+            ui.command(action, filled = index == 0) {
                 if (timer.running) store.pause(timer.id) else store.resume(timer.id)
             },
             ui.command("+1 min") { store.extend(timer.id) }

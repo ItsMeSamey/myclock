@@ -13,67 +13,80 @@ import androidx.activity.addCallback
 import smallthingz.ui.common.ScreenControls
 import smallthingz.ui.components.NativeThemeMode
 import smallthingz.ui.icons.MaterialRoundedIcon
-import smallthingz.ui.text.NativeTypographyRole
+import smallthingz.ui.components.NativeCenteredTopBarLayout
+import smallthingz.ui.components.NativeToolbarStyle
 import kotlin.math.roundToInt
 
 class ClockActivity : ComponentActivity() {
     val store by lazy { ClockStore(this) }
     var editing: Alarm? = null
-    var pendingTime: Array<String>? = null
     lateinit var ui: ScreenControls
         private set
     lateinit var body: LinearLayout
         private set
     val leases = mutableListOf<AutoCloseable>()
     var themeMode: NativeThemeMode
-        get() = NativeThemeMode.valueOf(getPreferences(0).getString("mode","SYSTEM")!!)
-        set(value) { getPreferences(0).edit().putString("mode",value.name).apply() }
-    var expandedCard: smallthingz.ui.components.NativeExpansionView? = null
+        get() = clockTheme()
+        set(value) { setClockTheme(value) }
+    var expandedCard: View? = null
+    var editorDetails: smallthingz.ui.components.NativeExpansionView? = null
     var animateEditor = false
     var savedId: String? = null
     var deleted: Alarm? = null
     var undoUntil = 0L
-    private var drafts = Bundle()
-    fun hasDraft(id: String) = drafts.containsKey(id)
+    private var writingAlarm = false
     private var returnOffset = 0
 
     fun editAlarm(original: Alarm? = null, animate: Boolean = false) {
-        if (tab != 0 || pages.isNotEmpty()) {
-            pages.clear()
-            tab = 0
-        }
-        if (editing == null) returnOffset = scroller?.scrollY ?: 0
-        editing?.let { current ->
-            hideKeyboard()
-            val live = store.alarms.find { it.id == current.id }
-            if (current != (live ?: Alarm(id=current.id)) || pendingTime != null) {
-                drafts.putBundle(live?.id.orEmpty(), Bundle().apply {
-                    putSerializable("alarm",current)
-                    putStringArray("time",pendingTime)
-                })
-            }
-        }
-        val key = original?.id.orEmpty()
-        val saved = drafts.getBundle(key)
-        drafts.remove(key)
-        pendingTime = saved?.getStringArray("time")
-        @Suppress("DEPRECATION")
-        editing = saved?.getSerializable("alarm") as? Alarm ?: original ?: Alarm()
+        if (editing != null) finishEdit()
+        pages.clear()
+        tab = 0
+        returnOffset = scroller?.scrollY ?: 0
+        editing = original ?: Alarm()
         animateEditor = animate
         render()
     }
 
-    fun finishEdit() {
+    fun updateAlarm(value: Alarm) {
+        if (editing?.id != value.id) return
+        editing = value
+        // Store observers run synchronously. Keep focus and the active wheel intact.
+        writingAlarm = true
+        try { store.saveEdit(value) } finally { writingAlarm = false }
+    }
+
+    private fun finishEdit() {
         hideKeyboard()
-        pendingTime = null
+        editing?.let { alarm ->
+            if (store.alarms.none { it.id == alarm.id }) updateAlarm(alarm)
+        }
         editing = null
-        offsets[0] = returnOffset
-        scroller?.scrollTo(0,returnOffset)
     }
 
     fun closeEditor() {
+        val alarm = editing ?: return
         finishEdit()
-        render()
+        savedId = alarm.id
+        offsets[0] = returnOffset
+        val card = editorDetails
+        expandedCard = null
+        editorDetails = null
+        if (card == null || card.height == 0 || !card.isAttachedToWindow) return render()
+        card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (card.height == 0) card.post { if (card.isAttachedToWindow && editing == null) render() }
+        }
+        card.visible(false)
+    }
+
+    fun deleteAlarm() {
+        val alarm = editing ?: return
+        hideKeyboard()
+        editing = null
+        offsets[0] = returnOffset
+        val live = store.alarms.find { it.id == alarm.id } ?: return render()
+        deleted = live
+        undoUntil = android.os.SystemClock.elapsedRealtime() + 10000
+        store.delete(live.id)
     }
 
     fun hideKeyboard() {
@@ -85,7 +98,7 @@ class ClockActivity : ComponentActivity() {
     private val offsets = IntArray(4)
     fun switchTab(index: Int) {
         if (index == tab) { scroller?.smoothScrollTo(0,0); return }
-        hideKeyboard()
+        if (editing != null) finishEdit() else hideKeyboard()
         offsets[tab] = scroller?.scrollY ?: 0
         tab = index
         render()
@@ -107,8 +120,7 @@ class ClockActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         deleted = state?.getSerializable("deleted") as? Alarm
         undoUntil = state?.getLong("undoUntil") ?: 0L
-        drafts = state?.getBundle("drafts") ?: Bundle()
-        pendingTime = state?.getStringArray("pendingTime")
+
         @Suppress("DEPRECATION")
         val draft = state?.getSerializable("alarmDraft") as? Alarm ?: return
         editing = draft
@@ -116,8 +128,7 @@ class ClockActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
-        outState.putBundle("drafts",drafts)
-        outState.putStringArray("pendingTime",pendingTime)
+
         deleted?.let { outState.putSerializable("deleted",it); outState.putLong("undoUntil",undoUntil) }
         editing?.let { outState.putSerializable("alarmDraft", it) }
         super.onSaveInstanceState(outState)
@@ -127,6 +138,7 @@ class ClockActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.hasExtra("tab")) {
+            if (editing != null) finishEdit()
             pages.clear()
             tab = intent.getIntExtra("tab", 0).coerceIn(destinations.indices)
             render()
@@ -142,7 +154,7 @@ class ClockActivity : ComponentActivity() {
     }
 
     private fun refresh() {
-        if (unsubscribe == null) return
+        if (unsubscribe == null || writingAlarm) return
         if (store.ringing.isNotEmpty()) startActivity(Intent(this, RingActivity::class.java))
         else if (!::ui.isInitialized || pages.isEmpty() && (tab == 0 || tab == 2)) {
             offsets[tab] = scroller?.scrollY ?: 0
@@ -213,31 +225,30 @@ class ClockActivity : ComponentActivity() {
     fun render() {
         release()
         expandedCard = null
-        ui = materialScreen(themeMode)
+        editorDetails = null
+        ui = ScreenControls(this, themeMode)
         val page = pages.lastOrNull()
         pop.isEnabled = page != null || (tab == 0 && editing != null)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val creating = tab == 0 && editing?.let { draft -> store.alarms.none { it.id == draft.id } } == true
-        val compact = resources.configuration.screenHeightDp < 740
-        val header = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPaddingRelative(dp(if (page == null) 20 else 4),0,dp(12),0)
-            minimumHeight = dp(if (compact) 56 else 72)
-            fun action(icon: MaterialRoundedIcon, label: String, click: () -> Unit) {
-                val button = ui.action(icon,label,click=click).apply {
-                    bindStyle(ui.appearance.toolbars.action.copy(sizeDp=48f, glyphDp=24f))
-                    accessibilityAction.tag = label
-                }
-                addView(button,dp(48),dp(48))
+        val editor = page == null && tab == 0 && editing != null
+        val style = NativeToolbarStyle.Compact
+        fun action(icon: MaterialRoundedIcon, label: String, click: () -> Unit) =
+            ui.action(icon,label,click=click).apply {
+                bindStyle(style.action)
+                accessibilityAction.tag = label
             }
-            if (page != null) action(MaterialRoundedIcon.ArrowBack,"Back",::back)
-            val title = page?.first ?: if (creating) "New alarm" else destinations[tab]
-            addView(ui.text(title,NativeTypographyRole.HEADLINE_LARGE),LinearLayout.LayoutParams(0,-2,1f))
-            if (page == null) {
-                if (tab == 0) action(MaterialRoundedIcon.Settings,"Alarm settings",::settings)
-            }
+        val leading = when {
+            page != null -> action(MaterialRoundedIcon.ArrowBack,"Back",click=::back)
+            else -> View(this)
         }
-        root.addView(header,-1,-2)
+        val trailing = when {
+            page == null && tab == 0 -> action(MaterialRoundedIcon.Settings,"Alarm settings",click=::settings)
+            else -> View(this)
+        }
+        val title = page?.first ?: destinations[tab]
+        val heading = ui.text(title,style.centeredTitleRole).apply { isAccessibilityHeading = true }
+        root.addView(NativeCenteredTopBarLayout(this,resources.displayMetrics.density,
+            leading,heading,trailing,style,useCompactActions=true),-1,-2)
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, dp(16), dp(24))
@@ -250,14 +261,14 @@ class ClockActivity : ComponentActivity() {
         fun floating(label:String, click:()->Unit) {
             val recipe=smallthingz.ui.components.NativeFloatingActionRecipe.Default
             val plus=ui.primaryNavigationAction(MaterialRoundedIcon.Add,label,click).apply {
-                bindStyle(ui.appearance.toolbars.action.copy(sizeDp=60f,glyphDp=38f))
+                bindStyle(ui.appearance.toolbars.action.copy(sizeDp=60f,glyphDp=30f))
                 accessibilityAction.tag=label
             }
             stage.addView(plus,recipe.layoutParams(this).apply { width=dp(60); height=dp(60) })
             leases.add(recipe.bindScrollClearance(plus,body))
         }
         if (page==null) when(tab) {
-            0 -> if(!creating) floating("Add alarm") { editAlarm(animate=true) }
+            0 -> if(!editor) floating("Add alarm") { editAlarm(animate=true) }
             1 -> floating("Add city",::addCity)
             2 -> if(store.timers.isNotEmpty()) floating("Add timer",::addTimer)
         }
@@ -278,8 +289,11 @@ class ClockActivity : ComponentActivity() {
                 card.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
                     override fun onLayoutChange(v: View,l:Int,t:Int,r:Int,b:Int,ol:Int,ot:Int,or:Int,ob:Int) {
                         if (card.height == 0) return
-                        if (card.height >= (card.content?.view?.height ?: 0)) card.removeOnLayoutChangeListener(this)
-                        scroll.scrollTo(0,(card.top - dp(8)).coerceAtLeast(0))
+                        val details = editorDetails ?: return
+                        if (details.height >= (details.content?.view?.height ?: 0)) card.removeOnLayoutChangeListener(this)
+                        val top = (card.top - dp(8)).coerceAtLeast(0)
+                        val bottom = (card.bottom + dp(8) - scroll.height).coerceAtLeast(0)
+                        scroll.scrollTo(0,maxOf(returnOffset,bottom).coerceAtMost(top))
                     }
                 })
             } else scroll.post {

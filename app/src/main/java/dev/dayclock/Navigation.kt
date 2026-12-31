@@ -12,7 +12,8 @@ fun ClockActivity.navigation(tab: Int, navigate: (Int) -> Unit) = LinearLayout(t
     destinations.forEachIndexed { index, title ->
         val selected = index == tab
         val item = ui.navigationItem(MaterialRoundedIcon.RadioButtonUnchecked,title,selected) { navigate(index) }
-        val color = if (selected) ui.colors.onPrimaryContainer else ui.colors.muted
+        val tone = if (selected) NativeToolbarActionTone.SELECTED else NativeToolbarActionTone.MUTED
+        val color = ui.appearance.toolbars.actionTint(ui.colors,tone)
         item.setGlyph(getDrawable(symbols[index])!!.mutate().apply { setTint(color) },color)
         addView(item,LinearLayout.LayoutParams(0,dp(56),1f))
     }
@@ -24,7 +25,7 @@ fun ClockActivity.settings() = page("Alarm settings") {
         body.post { render() }
     }, 4)
     warnings(true)
-    add(ui.command("Test sound in 15 seconds",true) {
+    add(ui.command("Test sound in 15 seconds") {
         store.start(15000,"Alarm test")
         back()
         switchTab(2)

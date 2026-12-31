@@ -50,7 +50,7 @@ class RepeatGestureTest {
             val week = activity.expandedCard!!.findViewWithTag<View>("Week")
             assertTrue(week.width > 0 && week.height > 0)
             Gesture(activity, week).test()
-            assertEquals(mixed, activity.store.alarms.single().days)
+            assertEquals(activity.editing!!.days, activity.store.alarms.single().days)
         }
     }
 

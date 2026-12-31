@@ -25,7 +25,7 @@ class WidgetThemeTest {
     private fun checkWidgets(dark: Boolean) {
         val app = RuntimeEnvironment.getApplication()
         val manager = shadowOf(AppWidgetManager.getInstance(app))
-        val palette = materialAppearance.resolveColorScheme(app, dark)
+        val palette = smallthingz.ui.components.NativeUiAppearance.Default.resolveColorScheme(app, dark)
         val clock = manager.createWidget(ClockWidget::class.java, R.layout.clock_widget)
         val alarm = manager.createWidget(AlarmWidget::class.java, R.layout.alarm_widget)
         for ((id, time, label) in listOf(

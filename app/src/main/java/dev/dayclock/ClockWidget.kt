@@ -9,11 +9,13 @@ import android.content.Intent
 import android.widget.RemoteViews
 import smallthingz.ui.components.NativeThemeMode
 import smallthingz.ui.components.NativeColorScheme
+import smallthingz.ui.components.NativeUiAppearance
 import android.os.Build
 
 private class WidgetColors(context: Context) {
-    private val light = materialAppearance.resolveColorScheme(context, false)
-    private val dark = materialAppearance.resolveColorScheme(context, true)
+    private val mode = context.clockTheme()
+    private val light = NativeUiAppearance.Default.resolveColorScheme(context, mode == NativeThemeMode.DARK)
+    private val dark = NativeUiAppearance.Default.resolveColorScheme(context, mode != NativeThemeMode.LIGHT)
     private val current = if (NativeThemeMode.SYSTEM.isDark(context.resources.configuration)) dark else light
 
     // Android 12+ lets the host switch palettes without a provider update.

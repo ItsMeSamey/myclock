@@ -4,7 +4,7 @@ import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.SystemClock
-import android.text.InputType
+import android.view.accessibility.AccessibilityNodeInfo
 import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
@@ -15,6 +15,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import smallthingz.ui.components.*
 import smallthingz.ui.icons.MaterialRoundedIcon as Icon
+import smallthingz.ui.text.NativeTypographyRole
 
 fun ClockActivity.undoBar(): View? {
     val alarm = deleted ?: return null
@@ -37,127 +38,102 @@ fun ClockActivity.undoBar(): View? {
     }
 }
 
-fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
+private fun ClockActivity.timeColumn(hours: Boolean, full: Boolean, initial: Int, changed: (Int) -> Unit): View {
+    val label = if (hours) "Hour" else "Minute"
+    val unit = if (hours) 3600 else 60
+    val count = if (!hours) 60 else if (full) 24 else 12
+    val style = ui.appearance.durationWheel.copy(heightDp=112f, radiusDp=50f, faceVisibleLimit=1.5f, faceEdgeFadeSpan=.85f, valueSp=32f / resources.configuration.fontScale.coerceAtLeast(1f))
+    var value = initial % count
+    return NativeDurationWheelView(this,style).apply {
+        tag = label
+        isFocusable = true
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        setAppearance(style,ui.colors)
+        setAccessibilityLabel(label)
+        setClockColumn(hours)
+        setTwelveHourClock(!full && hours)
+        setMaximumDurationSeconds((count-1)*unit.toDouble())
+        setDurationSeconds(value*unit.toDouble())
+        onInteractionStart = { hideKeyboard() }
+        onDurationChanged = {
+            value = it / unit
+            changed(value)
+        }
+        fun step(delta: Int): Boolean {
+            value = Math.floorMod(value+delta,count)
+            setDurationSeconds(value*unit.toDouble())
+            changed(value)
+            announceForAccessibility(contentDescription)
+            return true
+        }
+        setOnKeyListener { _, key, event ->
+            event.action == android.view.KeyEvent.ACTION_DOWN && when (key) {
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> step(-1)
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> step(1)
+                else -> false
+            }
+        }
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host,info)
+                info.className = "android.widget.NumberPicker"
+                info.isScrollable = true
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+            }
+            override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?) = when (action) {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> step(1)
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> step(-1)
+                else -> super.performAccessibilityAction(host,action,args)
+            }
+        }
+    }
+}
+
+fun ClockActivity.addEditor(initial: Alarm) {
     var draft = initial
-    val compact = resources.configuration.screenHeightDp < 740
     val full = DateFormat.is24HourFormat(this)
-    val pending = pendingTime
-    var period = pending?.get(2)?.toInt() ?: (draft.hour / 12)
-    val hint = NativeText(this,ui.colors.settingsControls,NativeTextStyle(14f,weight=500),NativeTextRole.MUTED).apply {
+    val hint = ui.text("",NativeTypographyRole.BODY_MEDIUM,singleLine=false,muted=true).apply {
         tag = "Time hint"
-        gravity = Gravity.CENTER
-        setPadding(dp(8),0,dp(8),dp(8))
+        setPadding(dp(16),0,dp(16),dp(8))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    val size = if (full) 74f else if (resources.configuration.screenWidthDp < 360) 48f else 64f
-    val numbers = NativeTextStyle(sizeSp=size / resources.configuration.fontScale.coerceAtLeast(1f),
-        weight=500,letterSpacing=-.045f)
-    fun field(name: String, value: Int) = ui.field(name,false).apply {
-        applyStyle(NativeTextFieldStyle(horizontalPaddingDp=0f,verticalPaddingDp=0f,
-            textStyle=numbers,outlined=false,filled=false))
-        gravity = if (name == "Hour") Gravity.END or Gravity.CENTER_VERTICAL else Gravity.START or Gravity.CENTER_VERTICAL
-        setRawInputType(InputType.TYPE_CLASS_NUMBER)
-        setHorizontallyScrolling(false)
-        filters = arrayOf(android.text.InputFilter.LengthFilter(3))
-        fontFeatureSettings = "tnum"
-        maxLines = 1
-        id = View.generateViewId()
-        setText("%02d".format(value))
-        setSelectAllOnFocus(true)
-        tag = name
+    fun preview() {
+        val alarm = store.previewEdit(draft)
+        hint.setText(when {
+            !alarm.enabled -> "Alarm is off"
+            alarm.snoozed -> "Snoozed until " + DateFormat.getTimeFormat(this).format(java.util.Date(alarm.next))
+            else -> dueDay(alarm.next) + " · In " + until(alarm.next)
+        })
     }
-    val hour = field("Hour",if (full) draft.hour else (draft.hour + 11) % 12 + 1)
-    val minute = field("Minute",draft.minute)
-    if (pending != null) {
-        hour.setText(pending[0])
-        minute.setText(pending[1])
+    fun change(next: Alarm, commit: Boolean = true) {
+        draft = next
+        if (commit) updateAlarm(next) else editing = next
+        preview()
     }
-    val hours = if (full) 0..23 else 1..12
-    fun CharSequence?.number(range: IntRange): Int? {
-        if (this == null || length !in 1..2 || !all { it.isDigit() }) return null
-        return toString().toIntOrNull()?.takeIf { it in range }
-    }
-    fun readTime(): Alarm? {
-        val h = hour.text.number(hours) ?: return null
-        val m = minute.text.number(0..59) ?: return null
-        return draft.copy(hour = if (full) h else h % 12 + period * 12, minute = m)
-    }
-    val save = ui.command("Save",true) {
-        draft = readTime() ?: return@command
-        finishEdit()
-        savedId = draft.id
-        store.saveEdit(draft.copy(label=draft.label.trim()))
-    }.apply { tag = "Save" }
-    fun update() {
-        val value = readTime()
-        if (save.isEnabled != (value != null)) save.bind("Save",value != null,ui.colors.buttonPalette)
-        if (value == null) {
-            pendingTime = arrayOf(hour.text.toString(), minute.text.toString(), period.toString())
-            editing = draft
-            val warning = if (hour.text.number(hours) == null)
-                if (full) "Hour must be 00 to 23" else "Hour must be 1 to 12"
-            else "Minutes must be 00 to 59"
-            if (hint.text.toString() != warning) hint.text = warning
-            return
-        }
-        pendingTime = null
-        draft = value
-        editing = draft
-        val preview = store.previewEdit(draft)
-        val label = when {
-            !preview.enabled -> "Alarm is off"
-            preview.snoozed -> "Snoozed until " + DateFormat.getTimeFormat(this).format(java.util.Date(preview.next))
-            else -> dueDay(preview.next) + " · In " + until(preview.next)
-        }
-        if (hint.text.toString() != label) hint.text = label
-    }
-    hour.imeOptions = EditorInfo.IME_ACTION_NEXT
-    hour.nextFocusForwardId = minute.id
-    minute.imeOptions = EditorInfo.IME_ACTION_DONE
-    fun focusTime() {
-        val target = if (hour.text.number(hours) == null) hour else minute
-        target.requestFocus()
-        target.selectAll()
-    }
-    hour.setOnEditorActionListener { _, action, _ ->
-        if (action != EditorInfo.IME_ACTION_NEXT) false else {
-            focusTime()
-            true
-        }
-    }
-    minute.setOnEditorActionListener { _, action, _ ->
-        if (action != EditorInfo.IME_ACTION_DONE) false else {
-            if (readTime() == null) focusTime() else hideKeyboard()
-            true
-        }
-    }
-    hour.doAfterTextChanged {
-        update()
-        if (hour.hasFocus() && it?.length == 2 && it.number(hours) != null) focusTime()
-    }
-    minute.doAfterTextChanged { update() }
     val clock = LinearLayout(this).apply {
         gravity = Gravity.CENTER
         layoutDirection = View.LAYOUT_DIRECTION_LTR
-        setPadding(dp(12),dp(6),dp(12),0)
-        val height = dp(if (compact) 88 else 96)
-        addView(hour,LinearLayout.LayoutParams(0,height,1f))
-        addView(NativeText(context,ui.colors.settingsControls,numbers).apply { text = ":"; setPadding(dp(4),0,dp(6),0) },-2,-2)
-        addView(minute,LinearLayout.LayoutParams(0,height,1f))
+        addView(ui.action(Icon.Delete,"Delete alarm",click=::deleteAlarm).apply {
+            accessibilityAction.tag = "Delete"
+        },dp(48),dp(48))
+        addView(timeColumn(true,full,draft.hour) {
+            change(draft.copy(hour=if (full) it else it + draft.hour/12*12))
+        },LinearLayout.LayoutParams(0,-2,1f))
+        addView(ui.text(":",NativeTypographyRole.HEADLINE_LARGE))
+        addView(timeColumn(false,full,draft.minute) { change(draft.copy(minute=it)) },LinearLayout.LayoutParams(0,-2,1f))
         if (!full) {
-            val options = listOf(NativeChoice("0","AM"),NativeChoice("1","PM"))
             val choice = NativeSegmentedChoice(context,ui.colors.settingsControls,
-                NativeChoiceStyle(radiusDp=0f,outlined=false,horizontalPaddingDp=0f,minHeightDp=48f),
-                gapDp=0f,fixedColumns=1,maxColumns=1)
+                NativeChoiceStyle(horizontalPaddingDp=0f,outlined=false),fixedColumns=1,maxColumns=1)
             choice.tag = "Period"
             leases.add(choice)
-            choice.bind(options,period.toString())
-            choice.onSelectionChange = { period = it.toInt(); update() }
-            addView(ui.group(choice),LinearLayout.LayoutParams(dp(70),-2).apply { marginStart=dp(6) })
+            choice.bind(listOf(NativeChoice("0","AM"),NativeChoice("1","PM")),(draft.hour/12).toString())
+            choice.onSelectionChange = { change(draft.copy(hour=draft.hour%12+it.toInt()*12)) }
+            addView(choice,dp(56),-2)
         }
     }
-    tick(15000) { update() }
-    val days = repeatDays(draft.days) { draft = draft.copy(days=it); update() }.apply {
+    tick(60_000,::preview)
+    val days = repeatDays(draft.days) { mask, commit -> change(draft.copy(days=mask),commit) }.apply {
         setPadding(dp(8),dp(6),dp(8),dp(6))
     }
     val label = ui.appearance.joinedFields.createField(this,ui.colors,"Alarm name").apply {
@@ -165,7 +141,7 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
         editor.setSingleLine(true)
         editor.imeOptions = EditorInfo.IME_ACTION_DONE
         editor.setText(draft.label)
-        editor.doAfterTextChanged { draft = draft.copy(label=it.toString()); editing=draft }
+        editor.doAfterTextChanged { change(draft.copy(label=it.toString())) }
     }
     val sound = ui.row("Sound")
     fun soundUri() = draft.sound.takeIf(String::isNotEmpty)?.let(Uri::parse)
@@ -173,8 +149,7 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
         if (it.resultCode == android.app.Activity.RESULT_OK) {
             @Suppress("DEPRECATION")
             val uri = it.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-            draft = draft.copy(sound=uri?.toString().orEmpty())
-            editing = draft
+            change(draft.copy(sound=uri?.toString().orEmpty()))
             sound.valueView.text = uri?.let { runCatching { RingtoneManager.getRingtone(this,it)?.getTitle(this) }.getOrNull() } ?: "Default"
         }
     }
@@ -188,26 +163,11 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
             .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,soundUri() ?: android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
         runCatching { picker.launch(intent) }.onFailure { startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
     }
-    val actions = LinearLayout(this).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(6),dp(6),dp(10),dp(6))
-        if (original != null) {
-            val remove = ui.action(Icon.Delete,"Delete alarm") {
-                deleted = store.alarms.find { it.id == original.id }
-                undoUntil = SystemClock.elapsedRealtime() + 10000
-                finishEdit()
-                store.delete(original.id)
-            }
-            remove.accessibilityAction.tag = "Delete"
-            addView(remove,dp(52),dp(48))
-        }
-        addView(View(context),LinearLayout.LayoutParams(0,1,1f))
-        addView(ui.command("Cancel") { closeEditor() }.apply { tag = "Cancel" },-2,dp(48))
-        addView(save,dp(98),dp(48))
-    }
-    val editor = joined(stack(clock,hint,gap=0),days,label,sound,actions)
-    val wrap = ui.expansion(lifecycleScope,!animateEditor) { editor }
-    expandedCard = wrap
-    add(wrap,8)
+    val details = stack(hint,days,label,sound,gap=0)
+    val wrap = ui.expansion(lifecycleScope,!animateEditor) { details }
+    editorDetails = wrap
+    val editor = ui.group(alarmHeader(clock,true,::closeEditor),wrap)
+    expandedCard = editor
+    add(editor,10)
     if (animateEditor) wrap.visible(true)
 }

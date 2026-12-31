@@ -12,13 +12,34 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import smallthingz.ui.components.NativeColorScheme
-import smallthingz.ui.components.NativeSegmentedChoice
+import smallthingz.ui.components.NativeUiAppearance
+import smallthingz.ui.components.NativeDurationWheelView
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[36],qualifiers="en-rUS-w390dp-h844dp-xhdpi")
 class InlineEditorTest {
+    @Test fun dropdownStaysPutAndEditsSurviveClosing() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
+            val a = c.get()
+            a.store.save(Alarm())
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+            fun center(tag:String): List<Int> {
+                val view=a.window.decorView.findViewWithTag<View>(tag)!!
+                val rect=android.graphics.Rect()
+                assertTrue(view.getGlobalVisibleRect(rect))
+                return listOf(rect.centerX(),rect.centerY())
+            }
+            val position=center("Open dropdown")
+            a.tap("Open dropdown")
+            assertEquals(position,center("Done"))
+            assertTrue(center("Delete").first()<center("Hour").first())
+            a.tap("SATURDAY")
+            a.tap("Done")
+            assertEquals(32,a.store.alarms.single().days)
+            assertEquals(position,center("Open dropdown"))
+        }
+    }
     @Test fun quietChannelLinksToItsSystemSettings() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()
@@ -45,7 +66,7 @@ class InlineEditorTest {
             a.render()
             assertNotNull(fix())
             a.editAlarm(a.store.alarms.single())
-            assertNull(fix())
+            assertNotNull(fix())
             a.back()
             a.store.delete(alarm.id)
             a.render()
@@ -58,7 +79,7 @@ class InlineEditorTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
     }
 
-    @Test fun expandChangeSaveDeleteAndUndo() {
+    @Test fun expandAutoSaveDeleteAndUndo() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()
             val alarm = Alarm(label="Work",days=31)
@@ -67,11 +88,11 @@ class InlineEditorTest {
             val editor = a.expandedCard!!
             assertTrue(editor.height > 0)
             editor.findViewWithTag<EditText>("Name").setText("Class")
-            editor.findViewWithTag<EditText>("Hour").setText("12")
-            editor.findViewWithTag<NativeSegmentedChoice>("Period").choiceView("1")!!.performClick()
+            editor.findViewWithTag<NativeDurationWheelView>("Hour").onDurationChanged!!(0)
+            editor.findViewWithTag<smallthingz.ui.components.NativeSegmentedChoice>("Period").choiceView("1")!!.performClick()
             a.tap("SATURDAY")
             assertEquals(63,a.editing!!.days)
-            a.tap("Save")
+            a.tap("Done")
             assertNull(a.expandedCard)
             val result = a.store.alarms.single()
             assertEquals("Class",result.label)
@@ -85,7 +106,7 @@ class InlineEditorTest {
         }
     }
 
-    @Test fun invertWeekdaysAndCancel() {
+    @Test fun invertWeekdaysOnceAndPersist() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()
             val alarm = Alarm(days=31)
@@ -105,14 +126,14 @@ class InlineEditorTest {
             touch(MotionEvent.ACTION_MOVE,3)
             touch(MotionEvent.ACTION_UP,3)
             assertEquals(0,a.editing!!.days)
-            a.tap("Cancel")
+            a.back()
             assertNull(a.expandedCard)
-            assertEquals(31,a.store.alarms.single().days)
+            assertEquals(0,a.store.alarms.single().days)
         }
     }
 
     @Test @Config(qualifiers="en-rUS-w320dp-h640dp-xhdpi")
-    fun compactSaveVisible() = lastAlarmScrollsIntoView()
+    fun compactWheelVisible() = lastAlarmScrollsIntoView()
 
     @Test fun lastAlarmScrollsIntoView() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
@@ -120,14 +141,14 @@ class InlineEditorTest {
             val alarms = List(8) { Alarm(hour=it) }
             alarms.forEach(a.store::save)
             a.tap("Expand ${alarms.last().id}")
-            val save = a.expandedCard!!.findViewWithTag<View>("Save")
+            val wheel = a.expandedCard!!.findViewWithTag<View>("Minute")
             val rect = android.graphics.Rect()
-            assertTrue(save.getGlobalVisibleRect(rect))
-            assertEquals(save.height,rect.height())
+            assertTrue(wheel.getGlobalVisibleRect(rect))
+            assertEquals(wheel.height,rect.height())
         }
     }
 
-    @Test fun switchingCardsPreservesPendingTimeAndDaysUntilCancelled() {
+    @Test fun switchingCardsPersistsTimeAndDays() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()
             val first = Alarm(days=31)
@@ -135,53 +156,52 @@ class InlineEditorTest {
             a.store.save(first)
             a.store.save(second)
             a.tap("Expand ${first.id}")
-            a.expandedCard!!.findViewWithTag<EditText>("Minute").setText("78")
+            a.expandedCard!!.findViewWithTag<NativeDurationWheelView>("Minute").onDurationChanged!!(43 * 60)
             a.tap("SATURDAY")
             a.tap("Expand ${second.id}")
-            assertTrue(a.hasDraft(first.id))
+            assertEquals(43,a.store.alarms.first().minute)
             a.tap("Expand ${first.id}")
-            assertEquals("78",a.expandedCard!!.findViewWithTag<EditText>("Minute").text.toString())
+            assertEquals(43,a.editing!!.minute)
             assertEquals(63,a.editing!!.days)
-            assertFalse(a.expandedCard!!.findViewWithTag<View>("Save").isEnabled)
-            a.tap("Cancel")
-            assertFalse(a.hasDraft(first.id))
-            assertEquals(31,a.store.alarms.first().days)
+            assertNull(a.expandedCard!!.findViewWithTag<View>("Save"))
+            a.back()
+            assertEquals(63,a.store.alarms.first().days)
         }
     }
 
-    @Test fun addFromExpandedAlarmKeepsDraft() {
+    @Test fun addAfterCollapsingPreservesChanges() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()
             val alarm = Alarm(label="Work")
             a.store.save(alarm)
             a.tap("Expand ${alarm.id}")
             a.tap("SATURDAY")
+            a.tap("Done")
             a.tap("Add alarm")
             assertNotEquals(alarm.id,a.editing!!.id)
-            assertTrue(a.hasDraft(alarm.id))
             assertNull(a.window.decorView.findViewWithTag<View>("Add alarm"))
-            a.tap("Save")
+            a.tap("Done")
             assertEquals(2,a.store.alarms.size)
-            assertEquals(0,a.store.alarms.first().days)
+            assertEquals(32,a.store.alarms.first().days)
             a.tap("Expand ${alarm.id}")
             assertEquals(32,a.editing!!.days)
         }
     }
 
     @Test @Config(qualifiers="en-rUS-w320dp-h640dp-xhdpi")
-    fun compactAddFromExpandedAlarm() = addFromExpandedAlarmKeepsDraft()
+    fun compactAddFromExpandedAlarm() = addAfterCollapsingPreservesChanges()
 
-    @Test fun materialPaletteAndMidnight() {
+    @Test fun libraryPaletteAndMidnight() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()
             Settings.System.putString(a.contentResolver,Settings.System.TIME_12_24,"24")
             a.themeMode = smallthingz.ui.components.NativeThemeMode.DARK
             a.editAlarm()
-            assertEquals(NativeColorScheme.resolve(a,true),a.ui.colors)
+            assertEquals(NativeUiAppearance.Default.resolveColorScheme(a,true),a.ui.colors)
             val editor = a.expandedCard!!
             assertNull(editor.findViewWithTag<View>("Period"))
-            editor.findViewWithTag<EditText>("Hour").setText("00")
-            a.tap("Save")
+            editor.findViewWithTag<NativeDurationWheelView>("Hour").onDurationChanged!!(0)
+            a.tap("Done")
             assertEquals(0,a.store.alarms.single().hour)
         }
     }

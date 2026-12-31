@@ -22,6 +22,20 @@ import java.time.Duration
 @Config(sdk = [36], qualifiers = "en-rUS-w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RenderTest {
+    @Test fun launcherClockHandsMoveIndependently() {
+        val context=org.robolectric.RuntimeEnvironment.getApplication()
+        val clock=context.getDrawable(R.drawable.launcher_clock) as android.graphics.drawable.AdaptiveIconDrawable
+        val layers=clock.foreground as android.graphics.drawable.LayerDrawable
+        layers.setBounds(0,0,216,216)
+        fun at(hour:Int,minute:Int): Bitmap {
+            for(index in 1..2) layers.getDrawable(index).level=hour*60+minute
+            return Bitmap.createBitmap(216,216,Bitmap.Config.ARGB_8888).also { layers.draw(Canvas(it)) }
+        }
+        val noon=at(0,0)
+        val three=at(3,0)
+        assertNotEquals(noon.getPixel(130,116),three.getPixel(130,116))
+        assertNotEquals(three.getPixel(108,88),at(3,15).getPixel(108,88))
+    }
     @Test fun light() = preview("light",NativeThemeMode.LIGHT)
     @Test fun dark() = preview("dark",NativeThemeMode.DARK)
     @Test @Config(qualifiers = "en-rUS-w320dp-h640dp-xhdpi")
@@ -66,6 +80,8 @@ class RenderTest {
             assertEquals(35,a.editing!!.days)
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
             capture(a.window.decorView,9)
+            a.back()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
             val add = a.window.decorView.findViewWithTag<View>("Add alarm")
             val settings = a.window.decorView.findViewWithTag<View>("Alarm settings")
             assertEquals(a.dp(60),add.width)
@@ -76,7 +92,7 @@ class RenderTest {
             capture(a.window.decorView,10)
             a.back()
             a.editAlarm(a.store.alarms.first())
-            a.expandedCard!!.findViewWithTag<View>("Delete").performClick()
+            a.window.decorView.findViewWithTag<View>("Delete").performClick()
             capture(a.window.decorView,8)
             a.window.decorView.findViewWithTag<View>("Undo").performClick()
             a.addTimer()

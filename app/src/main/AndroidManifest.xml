@@ -11,8 +11,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
 
-    <application android:theme="@style/ClockTheme" android:icon="@drawable/ic_clock"
+    <application android:theme="@style/ClockTheme" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:label="Clock" android:allowBackup="false">
+        <meta-data android:name="com.android.launcher3.LEVEL_PER_TICK_ICON_ROUND" android:resource="@drawable/launcher_clock"/>
+        <meta-data android:name="com.android.launcher3.HOUR_LAYER_INDEX" android:value="1"/>
+        <meta-data android:name="com.android.launcher3.MINUTE_LAYER_INDEX" android:value="2"/>
         <activity android:name=".ClockActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

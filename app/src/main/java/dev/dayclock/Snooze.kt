@@ -19,9 +19,8 @@ internal fun ScreenControls.snoozePad(commit: (Int) -> Unit): View {
     fun dp(n: Int) = (n*density).toInt()
     val directions = linkedMapOf(45 to Gravity.TOP, 30 to Gravity.RIGHT, 5 to Gravity.BOTTOM, 10 to Gravity.LEFT)
     val choices = directions.keys.associateWith { minutes ->
-        command(minutes.toString()) { commit(minutes) }.apply {
+        ringTonal(context, minutes.toString()) { commit(minutes) }.apply {
             tag = "Snooze $minutes"
-            bind(minutes.toString(), true, colors.surfaceContainerHigh, colors.onSurface)
             contentDescription = "Snooze $minutes minutes"
         }
     }
@@ -82,7 +81,7 @@ internal fun ScreenControls.snoozePad(commit: (Int) -> Unit): View {
     fun highlight(next: Int) {
         if (active == next) return
         choices[active]?.apply {
-            bind(active.toString(), true, colors.surfaceContainerHigh, colors.onSurface)
+            bind(active.toString(), true, colors.buttonPalette)
             animate().scaleX(1f).scaleY(1f).setDuration(110).start()
         }
         choices[next]?.apply {
