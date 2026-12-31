@@ -1,0 +1,21 @@
+apply plugin: 'com.android.application'
+apply from: project(':native-ui').file('gradle/native-screen.gradle')
+repositories { google(); mavenCentral() }
+android {
+ testOptions.unitTests.includeAndroidResources = true
+ namespace 'dev.dayclock'
+ compileSdk 37
+ buildToolsVersion '37.0.0'
+ defaultConfig {
+  minSdk 28
+  targetSdk 37
+  versionCode 1
+  versionName '1.0'
+ }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+ implementation project(':native-ui')
+ testImplementation 'junit:junit:4.13.2'
+ testImplementation 'org.robolectric:robolectric:4.16.1'
+}
