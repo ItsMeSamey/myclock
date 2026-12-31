@@ -11,7 +11,6 @@ class StopwatchTest {
         val done = paused.toggle(6500).lap(7300).toggle(8000)
         assertEquals(1150L, done.split(0))
         assertEquals(1550L, done.split(1))
-        assertEquals("Total 00:03.40\nLap 1   00:01.15   Total 00:01.15\nLap 2   00:01.55   Total 00:02.70", done.results())
     }
 
     @Test fun rebootPreservesLastSavedLap() {

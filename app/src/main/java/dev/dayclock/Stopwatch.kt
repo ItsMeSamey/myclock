@@ -1,6 +1,5 @@
 package dev.dayclock
 
-import android.content.Intent
 import android.os.SystemClock.elapsedRealtime
 import android.provider.Settings
 import android.view.Gravity
@@ -19,12 +18,6 @@ internal data class Stopwatch(
     fun reboot(now: Long, offline: Long) = if (running)
         copy(accumulated = maxOf(accumulated + offline, accumulated, laps.lastOrNull() ?: 0L), started = now) else this
 
-    fun results() = buildString {
-        append("Total ${watchTime(accumulated)}")
-        laps.forEachIndexed { i, total ->
-            append("\nLap ${i + 1}   ${watchTime(split(i))}   Total ${watchTime(total)}")
-        }
-    }
 }
 
 internal fun watchTime(ms: Long) = buildString {
@@ -66,22 +59,16 @@ fun ClockActivity.stopwatch(): android.view.View {
         render()
     }
     body.gravity = Gravity.CENTER_VERTICAL
-    body.setPadding(dp(16),dp(20),dp(16),0)
+    body.setPadding(dp(16),controlInset(),dp(16),0)
     val total = digits("", 50).apply { gravity = Gravity.CENTER }
     val current = if (watch.laps.isEmpty()) null else digits("", 16, true).apply { gravity = Gravity.CENTER }
     val paused = !watch.running && watch.accumulated > 0
     val primary = if (watch.running) "Pause" else if (paused) "Resume" else "Start"
     val controls = line(
-        ui.command(if (paused) "Reset" else "Lap", enabled = paused || watch.running) {
-            update(if (paused) Stopwatch() else watch.lap(elapsedRealtime()))
-        },
-        ui.command(primary, filled = true) { update(watch.toggle(elapsedRealtime())) },
-        ui.command("Share", enabled = paused) {
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, watch.results())
-            startActivity(Intent.createChooser(send, "Share results"))
-        }
-    )
+        ui.command("Reset", enabled = paused) { update(Stopwatch()) },
+        playControl(primary,watch.running) { update(watch.toggle(elapsedRealtime())) },
+        ui.command("Lap", enabled = watch.running) { update(watch.lap(elapsedRealtime())) }
+    ).apply { gravity = Gravity.CENTER_VERTICAL }
     val dial = Dial(ui.colors).apply { sweep = 0f }
     val size = minOf(resources.configuration.screenWidthDp - 52,340,
         (resources.configuration.screenHeightDp * .45f).toInt()).coerceAtLeast(190)

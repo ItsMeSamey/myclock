@@ -254,7 +254,7 @@ class ClockActivity : ComponentActivity() {
             setPadding(dp(16), 0, dp(16), dp(24))
         }
         val scroll = ScrollView(this).apply {
-            isFillViewport = tab == 3 && page == null
+            isFillViewport = (tab == 3 || tab == 2) && page == null || page?.first == "New timer"
             addView(body,-1,-2)
             isVerticalScrollBarEnabled = false
         }
@@ -283,7 +283,7 @@ class ClockActivity : ComponentActivity() {
                 1 -> world()
                 2 -> timers()
                 3 -> root.addView(stopwatch(), LinearLayout.LayoutParams(-1,-2).apply {
-                    setMargins(dp(16),dp(8),dp(16),dp(20))
+                    setMargins(dp(16),dp(8),dp(16),controlInset())
                 })
             }
             if (tab == 0) undoBar()?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),0,dp(16),dp(4)) }) }

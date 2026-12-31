@@ -135,3 +135,14 @@ fun ClockActivity.outlinedSection(vararg children: View) = ui.group(*children).a
     setPaletteImmediately(ui.colors.background, ui.colors.border)
     elevation = resources.displayMetrics.density * 1.5f
 }
+
+internal fun ClockActivity.playControl(label: String, running: Boolean = false, click: () -> Unit) =
+    ui.command(label, true, click = click).apply {
+        tag = "Playback"
+        minimumHeight = dp(56)
+        compactPadding = true
+        val glyph = if (running) smallthingz.ui.icons.MaterialRoundedIcon.Pause else smallthingz.ui.icons.MaterialRoundedIcon.PlayArrow
+        setLeadingIcon(smallthingz.ui.icons.MaterialRoundedIconDrawable(glyph, resources.displayMetrics.density, ui.colors.onPrimary))
+    }
+
+internal fun ClockActivity.controlInset() = dp(((resources.configuration.screenHeightDp - 480) / 5).coerceIn(20,88))

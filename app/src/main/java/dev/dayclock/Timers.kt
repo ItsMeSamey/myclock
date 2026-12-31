@@ -1,6 +1,7 @@
 package dev.dayclock
 
 import android.text.format.DateFormat
+import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import smallthingz.ui.components.NativeDeterminateLinearProgress
@@ -28,6 +29,10 @@ private fun ClockActivity.presets(select: (Int) -> Unit) {
     }
 }
 
+private fun ClockActivity.timerSpace(weight: Float) {
+    body.addView(android.widget.Space(this),LinearLayout.LayoutParams(-1,0,weight))
+}
+
 fun ClockActivity.timers() {
     val timers = store.timers.asReversed()
     if (timers.isEmpty()) {
@@ -36,6 +41,7 @@ fun ClockActivity.timers() {
     }
     val time = DateFormat.getTimeFormat(this)
     val single = timers.size == 1
+    if (single) timerSpace(2f)
     timers.forEachIndexed { index, timer ->
         val ready = !timer.running && (timer.left == timer.duration || timer.left == 0L)
         val title = listOfNotNull(
@@ -69,9 +75,9 @@ fun ClockActivity.timers() {
             else -> "Resume"
         }
         val reset = ui.command("Reset", enabled = !ready) { store.reset(timer.id) }
-        val toggle = ui.command(action, filled = single) {
+        val toggle = playControl(action, timer.running) {
             if (timer.running) store.pause(timer.id) else store.resume(timer.id)
-        }.apply { compactPadding = true }
+        }
         val extend = ui.command("+1 min") { store.extend(timer.id) }
         val cell = maxOf(reset.preferredWidth(false), toggle.preferredWidth(true), extend.preferredWidth(false))
         val controls = if (cell * 3 <= dp(resources.configuration.screenWidthDp - 48))
@@ -82,8 +88,14 @@ fun ClockActivity.timers() {
             ui.text(title, NativeTypographyRole.BODY_MEDIUM, muted = true), remaining, gap = 0)
         add(withEnd(readout, remove, dp(48)), if (index == 0) 16 else 28)
         add(progress, 8)
-        add(controls, 12)
+        if (single) {
+            add(ui.text("Quick start", NativeTypographyRole.TITLE_MEDIUM), 32)
+            presets { store.start(it * 60_000L) }
+            timerSpace(1f)
+        }
+        add(controls.apply { gravity = Gravity.CENTER_VERTICAL }, 16)
     }
+    if (single) return
     add(ui.text("Quick start", NativeTypographyRole.TITLE_MEDIUM), 32)
     presets { store.start(it * 60_000L) }
 }
@@ -93,7 +105,7 @@ fun ClockActivity.addTimer() = page("New timer") { timerEditor() }
 private fun ClockActivity.timerEditor() {
     var seconds = 300
     val name = ui.field("Name (optional)")
-    val start = ui.command("Start", filled = true) {
+    val start = playControl("Start") {
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(name.windowToken, 0)
         store.start(seconds * 1000L, name.text.toString().trim())
         back()
@@ -116,13 +128,17 @@ private fun ClockActivity.timerEditor() {
             start.bind("Start", seconds > 0, ui.colors.buttonPalette)
         }
     }
-    add(wheel,20)
+    wheel.tag = "Duration"
+    body.setPadding(dp(16),dp(8),dp(16),controlInset())
+    timerSpace(2.4f)
+    add(wheel,0)
     presets { minutes ->
         if (moving) return@presets
         seconds = minutes * 60
         wheel.setDurationSeconds(seconds.toDouble())
         start.bind("Start", true, ui.colors.buttonPalette)
     }
+    timerSpace(1f)
     add(name)
     add(start, 20)
 }

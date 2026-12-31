@@ -7,7 +7,7 @@ Android 9+ clock using [SmallThingz/ui](https://github.com/SmallThingz/ui). The 
 | Alarms | Inline editing, swipe to invert days, ten-second delete undo, one-time skip and undo, sound, vibration, directional snooze choices, missed alerts and lock screen controls |
 | World clock | Rotate the offline globe, tap pins, trace routes and swipe between city groups |
 | Timers | Duration wheel, presets, multiple named countdowns, pause, resume, add a minute, repeat and reset |
-| Stopwatch | Live dial, lap history, fastest and slowest splits, pause and share |
+| Stopwatch | Live dial, lap history, fastest and slowest splits, pause and reset |
 | Widgets | Next alarm and world clocks |
 
 ## MyCal
