@@ -119,7 +119,7 @@ fun ClockActivity.alarms() {
             else -> null
         }
         val header = alarmHeader(row,false) { editAlarm(a,animate=true) }
-        val card = if (extras == null) ui.group(header) else joined(header,extras)
+        val card = if (extras == null) outlinedSection(header) else outlinedSection(header,extras)
         card.apply {
             if (a.id == savedId) {
                 savedId = null

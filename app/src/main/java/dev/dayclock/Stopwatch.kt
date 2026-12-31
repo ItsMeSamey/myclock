@@ -43,7 +43,9 @@ internal fun watchTime(ms: Long) = buildString {
     pair(ms / 10 % 100)
 }
 
-fun ClockActivity.stopwatch() {
+internal fun watchPhase(ms: Long) = (if (ms >= 60000) 1f else 0f) + (ms % 60000) / 60000f
+
+fun ClockActivity.stopwatch(): android.view.View {
     val prefs = getSharedPreferences("stopwatch", 0)
     val boot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
     fun save(state: Stopwatch) {
@@ -63,6 +65,8 @@ fun ClockActivity.stopwatch() {
         save(next)
         render()
     }
+    body.gravity = Gravity.CENTER_VERTICAL
+    body.setPadding(dp(16),dp(20),dp(16),0)
     val total = digits("", 50).apply { gravity = Gravity.CENTER }
     val current = if (watch.laps.isEmpty()) null else digits("", 16, true).apply { gravity = Gravity.CENTER }
     val paused = !watch.running && watch.accumulated > 0
@@ -87,18 +91,17 @@ fun ClockActivity.stopwatch() {
     }
     add(android.widget.FrameLayout(this).apply {
         addView(face,android.widget.FrameLayout.LayoutParams(dp(size),dp(size),Gravity.CENTER))
-    },24)
-    add(controls,28)
+    },0)
     fun display() {
         val time = watch.elapsed(elapsedRealtime())
-        dial.sweep = (time % 60000) / 60000f
+        dial.sweep = watchPhase(time)
         total.text = watchTime(time)
         current?.text = "Lap ${watch.laps.size + 1}   ${watchTime(time - watch.laps.last())}"
     }
     if (watch.running) tick(32, ::display) else display()
 
     val laps = watch.laps
-    if (laps.isEmpty()) return
+    if (laps.isEmpty()) return controls
     val splits = laps.indices.map(watch::split)
     val best = splits.min()
     val worst = splits.max()
@@ -115,8 +118,11 @@ fun ClockActivity.stopwatch() {
             }
             line(digits("${i + 1}$tag", 16), cell(watchTime(splits[i])), cell(watchTime(laps[i]), true))
         }
-        add(panel(header, *entries.toTypedArray()))
+        add(outlinedSection(stack(header,*entries.toTypedArray(),gap=10).apply {
+            setPadding(dp(16),dp(12),dp(16),dp(12))
+        }))
     }
     rows(5)
     if (laps.size > 5) add(ui.command("All ${laps.size} laps") { page("Lap times") { rows(laps.size) } })
+    return controls
 }

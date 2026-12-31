@@ -20,6 +20,33 @@ import kotlin.math.atan2
 @Config(sdk = [36], qualifiers = "en-rUS-w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WorldMapTest {
+    @Test fun verticalDragKeepsDetailAndBlendsIntoThePage() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
+            val activity=c.get()
+            val city="Europe/London"
+            val globe=WorldMap(activity,activity.ui.colors,listOf(city))
+            globe.layout(0,0,720,720)
+            fun draw()=Bitmap.createBitmap(720,720,Bitmap.Config.ARGB_8888).apply { globe.draw(Canvas(this)) }
+            fun touch(action:Int,y:Float) {
+                val event=MotionEvent.obtain(0,32,action,360f,y,0)
+                assertTrue(globe.onTouchEvent(event))
+                event.recycle()
+            }
+            val initial=globe.projectedPin(city)!!
+            touch(MotionEvent.ACTION_DOWN,360f)
+            touch(MotionEvent.ACTION_MOVE,500f)
+            assertTrue(kotlin.math.abs(globe.projectedPin(city)!!.y-initial.y)>60)
+            val moving=draw()
+            touch(MotionEvent.ACTION_CANCEL,500f)
+            val still=draw()
+            assertTrue(moving.sameAs(still))
+            fun alpha(y:Int)=android.graphics.Color.alpha(still.getPixel(360,y))
+            assertTrue(alpha(36) in 1..120 && alpha(684) in 1..120)
+            assertEquals(255,alpha(360))
+            moving.recycle()
+            still.recycle()
+        }
+    }
     @Test @Config(qualifiers="en-rUS-w320dp-h640dp-xhdpi")
     fun compactPagesKeepAllFiveClocksReachable() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->

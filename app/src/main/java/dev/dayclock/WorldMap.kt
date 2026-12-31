@@ -6,6 +6,8 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
 import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.os.Build
 import android.view.View
 import android.view.ViewConfiguration
 import androidx.core.graphics.ColorUtils
@@ -73,6 +75,52 @@ private class Orbit(now: ZonedDateTime) {
 private fun tone(hue: Float, saturation: Float, lightness: Float) =
     ColorUtils.HSLToColor(floatArrayOf(hue,saturation,lightness))
 
+// Keep the land mask on the GPU. Only the camera and sun change between frames.
+@androidx.annotation.RequiresApi(33)
+private class GlobeShader(mask: ByteArray) {
+    private val shader = RuntimeShader("""
+        uniform shader earth;
+        uniform float3 east;
+        uniform float3 north;
+        uniform float3 front;
+        uniform float3 sun;
+        uniform float2 origin;
+        uniform float radius;
+        half4 main(float2 xy) {
+            float2 p = (xy-origin)/radius;
+            float depth = sqrt(max(0.0, 1.0-dot(p,p)));
+            float3 pos = east*p.x - north*p.y + front*depth;
+            float2 uv = float2(atan(pos.x,pos.z)+3.14159265,acos(clamp(pos.y,-1.0,1.0)));
+            float land = earth.eval(uv*229.183118).a;
+            float h = dot(pos,sun);
+            float day = smoothstep(-0.16,0.09,h)*(0.54+0.46*sqrt(max(0.0,h)));
+            float3 sea = mix(float3(0.046,0.07,0.164),float3(0.103,0.484,0.757),day);
+            float3 soil = mix(float3(0.139,0.237,0.341),float3(0.557,0.823,0.739),day);
+            float3 rgb = mix(sea,soil,land);
+            rgb = mix(rgb,float3(0.98,0.58,0.418),0.25*max(0.0,1.0-abs(h+0.04)*8.0));
+            float edge = 1.0-depth;
+            return half4(mix(rgb,float3(0.61,0.895,0.99),edge*edge*edge*0.73),1.0);
+        }
+    """.trimIndent())
+    init {
+        val bitmap = Bitmap.createBitmap(W,H,Bitmap.Config.ALPHA_8)
+        bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(mask))
+        val earth = BitmapShader(bitmap,Shader.TileMode.REPEAT,Shader.TileMode.CLAMP)
+        earth.setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
+        shader.setInputShader("earth",earth)
+    }
+
+    fun bind(camera: Camera, light: Vec, x: Float, y: Float, r: Float): Shader {
+        fun axis(name: String, v: Vec) = shader.setFloatUniform(name,v.x.toFloat(),v.y.toFloat(),v.z.toFloat())
+        axis("east",camera.right)
+        axis("north",camera.up)
+        axis("front",camera.front)
+        axis("sun",light)
+        shader.setFloatUniform("origin",x,y)
+        shader.setFloatUniform("radius",r)
+        return shader
+    }
+}
 private class GlobeTexture(val size: Int) {
     val bitmap = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
     private val pixels = IntArray(size*size)
@@ -153,8 +201,14 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private val glow = RadialGradient(0f,0f,1.022f,
         intArrayOf(ink,ColorUtils.setAlphaComponent(ink,64),Color.TRANSPARENT),
         floatArrayOf(0f,.97f,1f),Shader.TileMode.CLAMP)
-    private val still by lazy { GlobeTexture((radius*2).roundToInt().coerceIn(240,720)) }
-    private val preview by lazy { GlobeTexture(176) }
+    private var still: GlobeTexture? = null
+    private val gpu by lazy { if (Build.VERSION.SDK_INT>=33) runCatching { GlobeShader(geography.land) }.getOrNull() else null }
+    private val fade=Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
+        if (h>0) fade.shader=LinearGradient(0f,0f,0f,h.toFloat(),
+            intArrayOf(0,ColorUtils.setAlphaComponent(Color.BLACK,85),Color.BLACK,Color.BLACK,ColorUtils.setAlphaComponent(Color.BLACK,85),0),
+            floatArrayOf(0f,.065f,.21f,.79f,.935f,1f),Shader.TileMode.CLAMP)
+    }
     private var dirty = true
     private var orbit = Orbit(ZonedDateTime.now())
     private val light get() = orbit.light
@@ -205,6 +259,8 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         val fromLon = longitude
         val delta = Math.IEEEremainder(pin.lon-fromLon,2*PI)
         if (!ValueAnimator.areAnimatorsEnabled()) return rotate(pin.lat*.68,pin.lon)
+        animator.duration=680
+        animator.interpolator=android.view.animation.AccelerateDecelerateInterpolator()
         animator.removeAllUpdateListeners()
         animator.addUpdateListener {
             val f = it.animatedFraction
@@ -232,45 +288,69 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private var startLon = 0.0
     private var startLat = 0.0
     private var tapped = -1
+    private var velocity: VelocityTracker? = null
+
+    private fun coast(vx: Float, vy: Float) {
+        if (!ValueAnimator.areAnimatorsEnabled() || hypot(vx,vy)<density*75) return
+        val startX = longitude
+        val startY = latitude
+        val scale = .24 / radius
+        animator.duration = 950
+        animator.interpolator = android.view.animation.LinearInterpolator()
+        animator.removeAllUpdateListeners()
+        animator.addUpdateListener {
+            val dt = (1.0-exp(-4.0*it.animatedFraction))*scale
+            rotate(startY+vy*dt,startX-vx*dt)
+        }
+        animator.start()
+    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val x = event.x-width/2f
         val y = event.y-height/2f
+        if (event.actionMasked==MotionEvent.ACTION_DOWN) {
+            if (hypot(x,y)>radius+12*density) return false
+            animator.cancel()
+            velocity?.recycle()
+            velocity=VelocityTracker.obtain()
+            parent?.requestDisallowInterceptTouchEvent(true)
+            downX=x; downY=y
+            startLon=longitude; startLat=latitude
+            dragging=false
+        }
+        velocity?.addMovement(event)
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (hypot(x,y)>radius+12*density) return false
-                animator.cancel()
-                downX=x; downY=y
-                startLon=longitude; startLat=latitude
-                dragging=false
-            }
             MotionEvent.ACTION_MOVE -> {
+                if (velocity==null) return true
                 val dx = x-downX
                 val dy = y-downY
-                if (!dragging && abs(dx)>slop && abs(dx)>abs(dy)) {
-                    dragging=true
-                    parent?.requestDisallowInterceptTouchEvent(true)
-                }
-                if (dragging) rotate(startLat+dy/radius,startLon-dx/radius*1.5)
+                if (!dragging && hypot(dx,dy)>slop) dragging=true
+                if (dragging) rotate(startLat+dy/radius,startLon-dx/radius)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (dragging) {
-                    dragging=false
-                    parent?.requestDisallowInterceptTouchEvent(false)
-                    refresh()
-                } else if (event.actionMasked==MotionEvent.ACTION_UP) {
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                val tracker = velocity ?: return true
+                velocity=null
+                val release=event.actionMasked==MotionEvent.ACTION_UP
+                if (release && dragging) {
+                    tracker.computeCurrentVelocity(1000,radius*6)
+                    coast(tracker.xVelocity,tracker.yVelocity)
+                } else if (release) {
                     var distance = 24*density
                     for ((i,pin) in pins.withIndex()) {
                         val p = projectedPin(pin.id) ?: continue
                         val d = hypot(event.x-p.x,event.y-p.y)
                         if (d<distance) { distance=d; tapped=i }
                     }
-                    performClick()
+                    if (tapped >= 0) performClick()
                 }
+                tracker.recycle()
+                dragging=false
             }
         }
         return true
     }
+
 
     override fun performClick(): Boolean {
         super.performClick()
@@ -282,27 +362,43 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     override fun onDetachedFromWindow() {
         animator.cancel()
         dragging=false
+        velocity?.recycle()
+        velocity=null
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         val r = radius
         if (r<=0) return
-        val texture = if (dragging || animator.isRunning) preview else still
-        if (dirty) {
-            texture.render(camera,light,geography.land)
-            dirty=false
-        }
+        val layer = canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)
+        val cx=width/2f
+        val cy=height/2f
         canvas.save()
-        canvas.translate(width/2f,height/2f)
+        canvas.translate(cx,cy)
         canvas.scale(r,r)
         brush.style=Paint.Style.FILL
         brush.alpha=255
         brush.shader=glow
         canvas.drawCircle(0f,0f,1.022f,brush)
         brush.shader=null
-        bounds.set(-1f,-1f,1f,1f)
-        canvas.drawBitmap(texture.bitmap,null,bounds,brush)
+        if (Build.VERSION.SDK_INT>=33 && canvas.isHardwareAccelerated && gpu!=null) {
+            canvas.restore()
+            brush.shader=gpu!!.bind(camera,light,cx,cy,r)
+            canvas.drawCircle(cx,cy,r,brush)
+            brush.shader=null
+            canvas.save()
+            canvas.translate(cx,cy)
+            canvas.scale(r,r)
+        } else {
+            val size=(r*2).roundToInt().coerceIn(240,512)
+            val texture=still?.takeIf { it.size==size } ?: GlobeTexture(size).also { still=it; dirty=true }
+            if (dirty) {
+                texture.render(camera,light,geography.land)
+                dirty=false
+            }
+            bounds.set(-1f,-1f,1f,1f)
+            canvas.drawBitmap(texture.bitmap,null,bounds,brush)
+        }
         var day=0
         var night=0
         for (p in geography.dots) {
@@ -325,6 +421,8 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
             marker(canvas,active.position,true)
         }
         canvas.restore()
+        canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),fade)
+        canvas.restoreToCount(layer)
     }
 
     // Great circles only change when the selected city changes.

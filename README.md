@@ -16,7 +16,7 @@ Install [MyCal](https://github.com/ItsMeSamey/mycal) signed with the same certif
 
 The globe uses public-domain Natural Earth land and IANA zone coordinates. See [credits](app/src/main/assets/map-credit.txt). Fixed offsets have no pin. Daylight shading is approximate.
 
-Solar position follows the UTC date and time using the USNO approximation. The apparent axial tilt follows the projected ecliptic pole at the viewing longitude and latitude. A cached texture updates on minute boundaries and when the view changes. During interaction the renderer uses a 176-pixel preview. AtlasTest rasterizes the coastline data offline into app/build/earth.z. Copy that file into app/src/main/assets after updating land.geojson.
+Solar position follows the UTC date and time using the USNO approximation. The apparent axial tilt follows the projected ecliptic pole at the viewing longitude and latitude. Android 13 and later shade the globe at display resolution with a cached land mask. The CPU fallback uses the same resolution during and after movement. AtlasTest rasterizes the coastline data offline into app/build/earth.z. Copy that file into app/src/main/assets after updating land.geojson.
 
 ## Build
 

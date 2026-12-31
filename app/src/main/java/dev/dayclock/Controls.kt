@@ -130,3 +130,8 @@ internal fun String.clockFace(scale: Float = .5f): CharSequence {
     }
     return this
 }
+
+fun ClockActivity.outlinedSection(vararg children: View) = ui.group(*children).apply {
+    setPaletteImmediately(ui.colors.background, ui.colors.border)
+    elevation = resources.displayMetrics.density * 1.5f
+}

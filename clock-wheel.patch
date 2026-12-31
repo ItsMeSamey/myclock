@@ -1,6 +1,6 @@
 --- a/smallthingz/ui/components/NativeDurationWheelView.kt
 +++ b/smallthingz/ui/components/NativeDurationWheelView.kt
-@@ -331,8 +331,31 @@
+@@ -331,21 +331,46 @@
          profileCenter = profileStart + profileWidth * 0.5f
      }
 
@@ -32,7 +32,40 @@
 
          // The dial grid is shared geometry, not a border drawn independently around every value.
          // Each separator exists once at the half-step between adjacent faces; the vertical rails
-@@ -655,7 +678,7 @@
+         // join those exact projected endpoints so there are no doubled or misaligned strokes.
+-        drawWheelGrid(canvas, hourWheel, hourCenter, timeColumnWidth * style.timeGridHalfWidthFraction)
+-        drawWheelGrid(canvas, minuteWheel, minuteCenter, timeColumnWidth * style.timeGridHalfWidthFraction)
+-        drawWheelGrid(canvas, secondWheel, secondCenter, timeColumnWidth * style.timeGridHalfWidthFraction)
+-        drawWheelGrid(canvas, profileWheel, profileCenter, profileWidth * style.profileGridHalfWidthFraction)
+-
+-        linePaint.color = borderColor
+-        linePaint.alpha = (style.dividerAlpha * 255f).toInt()
+-        canvas.drawLine(dividerX, 0f, dividerX, height.toFloat(), linePaint)
+-        linePaint.alpha = 255
++        if (profileWidth > 0f) {
++            drawWheelGrid(canvas, hourWheel, hourCenter, timeColumnWidth * style.timeGridHalfWidthFraction)
++            drawWheelGrid(canvas, minuteWheel, minuteCenter, timeColumnWidth * style.timeGridHalfWidthFraction)
++            drawWheelGrid(canvas, secondWheel, secondCenter, timeColumnWidth * style.timeGridHalfWidthFraction)
++            drawWheelGrid(canvas, profileWheel, profileCenter, profileWidth * style.profileGridHalfWidthFraction)
++
++            linePaint.color = borderColor
++            linePaint.alpha = (style.dividerAlpha * 255f).toInt()
++            canvas.drawLine(dividerX, 0f, dividerX, height.toFloat(), linePaint)
++            linePaint.alpha = 255
++        }
+
+         val selectedHour = currentHour()
+         val selectedMinute = currentMinute()
+@@ -373,7 +398,7 @@
+             canvas, secondWheel, secondCenter, NumberKind.SECOND,
+             selectedHour, selectedMinute, selectedSecond, errorMask,
+         )
+-        drawProfileWheel(canvas, profileCenter)
++        if (profileWidth > 0f) drawProfileWheel(canvas, profileCenter)
+     }
+
+     override fun onTouchEvent(event: MotionEvent): Boolean {
+@@ -655,7 +680,7 @@
                      errorMask = errorMask,
                  ),
              ) {
@@ -41,15 +74,17 @@
              }
          }
      }
-@@ -820,6 +843,7 @@
+@@ -820,7 +845,8 @@
      private fun dialCenterY(): Float = height * 0.5f + centerYOffsetPx
 
      private fun wheelIndexAt(x: Float): Int {
+-        if (x >= profileStart) return PROFILE_WHEEL
 +        if (clockColumn != NO_WHEEL) return clockColumn
-         if (x >= profileStart) return PROFILE_WHEEL
++        if (profileWidth > 0f && x >= profileStart) return PROFILE_WHEEL
          if (x < 0f || x > timeRight) return NO_WHEEL
          val hitHalfWidth = timeColumnWidth * style.timeHitHalfWidthFraction
-@@ -832,6 +856,11 @@
+         return when {
+@@ -832,6 +858,11 @@
      }
 
      private fun updateContentDescription() {
@@ -61,3 +96,11 @@
          val parts = splitRangeDurationWheelSeconds(currentTotalSeconds())
          contentDescription = buildString(40) {
              if (accessibilityLabel.isNotEmpty()) {
+@@ -846,6 +877,6 @@
+             if (parts.seconds < 10) append('0')
+             append(parts.seconds)
+             append(' ')
+-            append(PROFILE_LABELS[profileIndex])
++            if (style.profileWidthFraction > 0f) append(PROFILE_LABELS[profileIndex])
+         }
+     }

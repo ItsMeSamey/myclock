@@ -1,5 +1,7 @@
 package dev.dayclock
 
+import android.graphics.Canvas
+import android.graphics.Path
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -17,31 +19,54 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int, Boolean) -> Un
     val locale = resources.configuration.locales[0]
     val start = WeekFields.of(locale).firstDayOfWeek
     val days = List(7) { start.plus(it.toLong()) }
-    val style = NativeChoiceStyle(horizontalPaddingDp=0f,outlined=false)
-    val chips = days.map { day ->
+    var mask = initial
+    val style = NativeChoiceStyle(horizontalPaddingDp=0f,outlined=false,animateSelection=false)
+    val radius = style.radiusDp * resources.displayMetrics.density
+    fun selected(index: Int) = index in days.indices && mask and days[index].bit() != 0
+    val chips = days.mapIndexed { index, day ->
         NativeChip(this,ui.colors.settingsControls,style).apply {
             tag = day.name
             contentDescription = day.getDisplayName(TextStyle.FULL,locale)
             val short = day.getDisplayName(TextStyle.SHORT,locale)
-            bind(if (locale.language == "en") short.take(2) else short,initial and day.bit() != 0)
+            bind(if (locale.language == "en") short.take(2) else short,selected(index))
             maxLines = 1
             setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP)
             leases.add(this)
         }
     }
-    var mask = initial
+    val strip = object : LinearLayout(this) {
+        private val shape = Path()
+        private val fill = NativeForeground.foregroundDrawable(ui.colors.settingsSelection,ui.colors.settingsControls)
+        override fun dispatchDraw(canvas: Canvas) {
+            // One continuous library surface per run, with independent touch and accessibility targets.
+            shape.rewind()
+            for (i in chips.indices) {
+                if (!selected(i) || selected(i-1)) continue
+                var end = i
+                while (selected(end+1)) end++
+                val left = minOf(chips[i].left,chips[end].left)
+                val right = maxOf(chips[i].right,chips[end].right)
+                shape.addRoundRect(left.toFloat(),0f,right.toFloat(),height.toFloat(),radius,radius,Path.Direction.CW)
+            }
+            if (!shape.isEmpty) {
+                val save = canvas.save()
+                canvas.clipPath(shape)
+                fill.setBounds(0,0,width,height)
+                fill.draw(canvas)
+                canvas.restoreToCount(save)
+            }
+            super.dispatchDraw(canvas)
+        }
+    }
+    chips.forEach { strip.addView(it,LinearLayout.LayoutParams(0,dp(48),1f)) }
     fun select(value: Int, commit: Boolean = true) {
         mask = value
-        chips.forEachIndexed { index, chip -> chip.bindChecked(mask and days[index].bit() != 0) }
+        chips.forEachIndexed { index, chip -> chip.bindChecked(selected(index)) }
+        strip.invalidate()
         change(mask,commit)
     }
     chips.forEachIndexed { i, chip ->
         chip.onActivationRequest = { select(mask xor days[i].bit()); true }
-    }
-    val strip = LinearLayout(this).apply {
-        chips.forEach { chip ->
-            addView(chip,LinearLayout.LayoutParams(0,dp(48),1f).apply { setMargins(dp(1),0,dp(1),0) })
-        }
     }
     val slop = ViewConfiguration.get(this).scaledTouchSlop
     val sweep = object : LinearLayout(this) {

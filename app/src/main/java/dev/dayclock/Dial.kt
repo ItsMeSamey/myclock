@@ -46,21 +46,37 @@ class Dial(private val colors: NativeColorScheme) : Drawable() {
         drawCircle(0f,0f,4.5f,pen)
         restore()
     }
+    private val trail by lazy {
+        val accent = colors.primary
+        SweepGradient(0f,0f,intArrayOf(
+            Color.TRANSPARENT,
+            androidx.core.graphics.ColorUtils.setAlphaComponent(accent,12),
+            androidx.core.graphics.ColorUtils.setAlphaComponent(accent,96),
+            accent
+        ),floatArrayOf(0f,.28f,.68f,1f))
+    }
+
     private fun drawScale(canvas: Canvas, fraction: Float) = with(canvas) {
         pen.style = Paint.Style.STROKE
-        pen.strokeWidth = 1.8f
-        pen.color = colors.outlineVariant
+        pen.strokeWidth = .65f
+        pen.color = colors.border
         drawCircle(0f,0f,57f,pen)
+        save()
+        rotate(360f * fraction - 90f)
+        val angle = 360f * fraction.coerceAtMost(.85f)
+        pen.strokeWidth = 1.85f
         pen.color = colors.primary
-        drawArc(-57f,-57f,57f,57f,-90f,360f * fraction,false,pen)
+        pen.shader = trail
+        drawArc(-57f,-57f,57f,57f,-angle,angle,false,pen)
+        pen.shader = null
+        restore()
         pen.style = Paint.Style.FILL
         repeat(120) { index ->
             val major = index % 10 == 0
-            pen.color = when {
-                index < fraction * 120 -> colors.primary
-                major -> colors.onSurface
-                else -> colors.outline
-            }
+            val age = (fraction - index / 120f + 1f) % 1f
+            val base = if (major) colors.onSurfaceVariant else colors.border
+            val strength = if (age <= fraction) (1f - age * 2f).coerceAtLeast(0f) else 0f
+            pen.color = androidx.core.graphics.ColorUtils.blendARGB(base, colors.primary, strength * strength)
             pen.strokeWidth = if (major) 1.15f else .48f
             drawLine(0f,-52f,0f,if (major) -46f else -49.5f,pen)
             rotate(3f)

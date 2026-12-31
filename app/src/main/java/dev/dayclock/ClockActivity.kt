@@ -253,7 +253,11 @@ class ClockActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, dp(16), dp(24))
         }
-        val scroll = ScrollView(this).apply { addView(body,-1,-2); isVerticalScrollBarEnabled = false }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = tab == 3 && page == null
+            addView(body,-1,-2)
+            isVerticalScrollBarEnabled = false
+        }
         scroller = scroll
         val stage = android.widget.FrameLayout(this)
         stage.addView(scroll,-1,-1)
@@ -278,7 +282,9 @@ class ClockActivity : ComponentActivity() {
                 0 -> { alarms(); if (editing == null) calendarEvents() }
                 1 -> world()
                 2 -> timers()
-                3 -> stopwatch()
+                3 -> root.addView(stopwatch(), LinearLayout.LayoutParams(-1,-2).apply {
+                    setMargins(dp(16),dp(8),dp(16),dp(20))
+                })
             }
             if (tab == 0) undoBar()?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),0,dp(16),dp(4)) }) }
             root.addView(navigation(tab) { root.post { switchTab(it) } },-1,-2)

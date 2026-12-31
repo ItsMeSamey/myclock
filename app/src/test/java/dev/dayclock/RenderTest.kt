@@ -22,6 +22,22 @@ import java.time.Duration
 @Config(sdk = [36], qualifiers = "en-rUS-w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RenderTest {
+    @Test fun stopwatchTrailDoesNotResetAtMinuteBoundary() {
+        val app=org.robolectric.RuntimeEnvironment.getApplication()
+        val dial=Dial(smallthingz.ui.components.NativeUiAppearance.Default.resolveColorScheme(app,false))
+        dial.setBounds(0,0,480,480)
+        fun frame(at:Long): Bitmap {
+            dial.sweep=watchPhase(at)
+            return Bitmap.createBitmap(480,480,Bitmap.Config.ARGB_8888).also { dial.draw(Canvas(it)) }
+        }
+        val start=frame(0)
+        val minute=frame(60_000)
+        // The trailing arc still crosses nine o'clock as the head passes twelve.
+        assertNotEquals(start.getPixel(12,240),minute.getPixel(12,240))
+        assertEquals(minute.getPixel(12,240),frame(120_000).getPixel(12,240))
+        assertEquals(1f,watchPhase(59_999),.0001f)
+        assertEquals(1f,watchPhase(60_001),.0001f)
+    }
     @Test fun launcherClockHandsMoveIndependently() {
         val context=org.robolectric.RuntimeEnvironment.getApplication()
         val clock=context.getDrawable(R.drawable.launcher_clock) as android.graphics.drawable.AdaptiveIconDrawable
