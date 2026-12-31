@@ -52,8 +52,10 @@ class RenderTest {
             }
             a.editAlarm(a.store.alarms.first())
             capture(a.window.decorView,4)
-            assertTrue(a.footer!!.isShown)
-            a.back()
+            assertTrue(a.expandedCard!!.isShown)
+            a.expandedCard!!.findViewWithTag<View>("Delete").performClick()
+            capture(a.window.decorView,8)
+            a.window.decorView.findViewWithTag<View>("Undo").performClick()
             a.addTimer()
             capture(a.window.decorView,5)
             a.back()

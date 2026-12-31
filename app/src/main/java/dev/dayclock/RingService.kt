@@ -76,6 +76,14 @@ private fun Context.ringNotification(store: ClockStore, id: String, fallback: Bo
         .addAction(action(SNOOZE, "Snooze $minutes min")).addAction(action(DISMISS, "Dismiss")).build()
 }
 
+// Recover the persisted age once, then ignore wall-clock adjustments during playback.
+internal class RingRamp(firedAt: Long, now: Long, private val started: Long, private val timer: Boolean) {
+    private val age = (now - firedAt).coerceIn(0L, RING_LIMIT)
+    val remaining = RING_LIMIT - age
+    fun gain(elapsed: Long) = if (timer) 1f
+        else ((age + (elapsed - started).coerceAtLeast(0)) / 60_000f).coerceAtMost(1f)
+}
+
 class RingService : Service() {
     companion object {
         var active = false
@@ -91,7 +99,7 @@ class RingService : Service() {
     private val player = Handler(audio.looper)
     private var sound: Ringtone? = null
     private var beeper: ToneGenerator? = null
-    @Volatile private var current: String? = null
+    @Volatile private var current: Map.Entry<String, Long>? = null
     private var count = 0
 
     override fun onCreate() {
@@ -111,17 +119,18 @@ class RingService : Service() {
         val alerts = store.alerts
         val alert = alerts.entries.firstOrNull() ?: return stopSelf()
         val id = alert.key
-        if (current != id || count != alerts.size) {
+        if (current != alert || count != alerts.size) {
             count = alerts.size
             startForeground(ALERT, ringNotification(store, id))
         }
-        if (current == id) return
-        current = id
+        if (current == alert) return
+        current = alert
         wake.acquire(RING_LIMIT + 5000)
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ store.timeout(id, alert.value) },
-            (alert.value + RING_LIMIT - System.currentTimeMillis()).coerceIn(0L, RING_LIMIT))
         val alarm = store.alarms.find { it.id == id }
+        val ramp = RingRamp(alert.value, System.currentTimeMillis(), SystemClock.elapsedRealtime(), alarm == null)
+        handler.postDelayed({ store.timeout(id, alert.value) }, ramp.remaining)
+        if (ramp.remaining == 0L) return
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         vibrator.cancel()
@@ -130,36 +139,62 @@ class RingService : Service() {
         // Custom sounds may require slow provider I/O. Keep dismiss and vibration responsive.
         player.post {
             stopAudio()
-            if (current == id) play(id, alarm, attributes)
+            if (current === alert) play(alert, alarm, attributes, ramp)
         }
     }
 
-    private fun play(id: String, alarm: Alarm?, attributes: AudioAttributes) {
+    private fun play(alert: Map.Entry<String, Long>, alarm: Alarm?, attributes: AudioAttributes, ramp: RingRamp) {
         val sources = listOfNotNull(alarm?.sound?.takeIf { it.isNotBlank() }?.let(Uri::parse),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
+        fun gain() = ramp.gain(SystemClock.elapsedRealtime())
+        fun monitor(tone: Ringtone) {
+            if (current !== alert || sound !== tone) return
+            val volume = gain()
+            val playing = runCatching {
+                if (tone.volume != volume) tone.volume = volume
+                tone.isPlaying
+            }.getOrDefault(false)
+            if (playing) player.postDelayed({ monitor(tone) }, if (volume < 1f) 250L else 1000L)
+            else {
+                stopAudio()
+                play(alert, alarm, attributes, ramp)
+            }
+        }
         for (uri in sources.distinct()) {
+            if (current !== alert) return
             val tone = runCatching { RingtoneManager.getRingtone(this, uri) }.getOrNull() ?: continue
-            if (current != id) return
             val playing = runCatching {
                 tone.audioAttributes = attributes
                 tone.isLooping = true
-                tone.play()
+                tone.volume = gain()
+                if (current === alert) tone.play()
                 tone.isPlaying
             }.getOrDefault(false)
-            if (playing && current == id) {
+            if (playing && current === alert) {
                 sound = tone
+                player.postDelayed({ monitor(tone) }, 250)
                 return
             }
             runCatching { tone.stop() }
         }
-        // No usable alarm sounds, including before first unlock.
-        val fallback = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 90) }.getOrNull() ?: return
-        beeper = fallback
+        // ToneGenerator has no gain setter. Replace it between beeps only while ramping.
+        var level = -1
         fun beep() {
-            if (current != id || beeper !== fallback) return
-            fallback.startTone(ToneGenerator.TONE_PROP_BEEP2, 500)
-            player.postDelayed({ beep() }, 1000)
+            if (current !== alert) return
+            val next = (gain() * 100).toInt()
+            if (beeper == null || next != level) {
+                stopAudio()
+                level = next
+                beeper = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, level) }.getOrNull()
+            }
+            val played = runCatching { beeper?.startTone(ToneGenerator.TONE_PROP_BEEP2, 500) == true }
+                .getOrDefault(false)
+            if (played) player.postDelayed({ beep() }, 1000)
+            else {
+                stopAudio()
+                player.postDelayed({ if (current === alert) play(alert, alarm, attributes, ramp) }, 1000)
+            }
         }
         beep()
     }
@@ -167,7 +202,7 @@ class RingService : Service() {
     private fun stopAudio() {
         runCatching { sound?.stop() }
         sound = null
-        beeper?.release()
+        runCatching { beeper?.release() }
         beeper = null
     }
 

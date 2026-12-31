@@ -27,11 +27,46 @@ class ClockActivity : ComponentActivity() {
     var themeMode: NativeThemeMode
         get() = NativeThemeMode.valueOf(getPreferences(0).getString("mode","SYSTEM")!!)
         set(value) { getPreferences(0).edit().putString("mode",value.name).apply() }
-    var footer: View? = null
+    var expandedCard: smallthingz.ui.components.NativeExpansionView? = null
+    var animateEditor = false
+    var savedId: String? = null
+    var deleted: Alarm? = null
+    var undoUntil = 0L
+    private var returnOffset = 0
+
+    fun editAlarm(original: Alarm? = null, animate: Boolean = false) {
+        if (tab != 0 || pages.isNotEmpty()) {
+            pages.clear()
+            tab = 0
+        }
+        if (editing == null) returnOffset = scroller?.scrollY ?: 0
+        editing = original ?: Alarm()
+        animateEditor = animate
+        render()
+    }
+
+    fun finishEdit() {
+        hideKeyboard()
+        editing = null
+        offsets[0] = returnOffset
+        scroller?.scrollTo(0,returnOffset)
+    }
+
+    fun closeEditor() {
+        finishEdit()
+        render()
+    }
+
+    fun hideKeyboard() {
+        currentFocus?.let {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken,0)
+        }
+    }
     private var scroller: ScrollView? = null
     private val offsets = IntArray(4)
     fun switchTab(index: Int) {
         if (index == tab) { scroller?.smoothScrollTo(0,0); return }
+        hideKeyboard()
         offsets[tab] = scroller?.scrollY ?: 0
         tab = index
         render()
@@ -51,12 +86,16 @@ class ClockActivity : ComponentActivity() {
     override fun onPostCreate(state: Bundle?) {
         super.onPostCreate(state)
         @Suppress("DEPRECATION")
+        deleted = state?.getSerializable("deleted") as? Alarm
+        undoUntil = state?.getLong("undoUntil") ?: 0L
+        @Suppress("DEPRECATION")
         val draft = state?.getSerializable("alarmDraft") as? Alarm ?: return
-        editAlarm(store.alarms.find { it.id == draft.id }, draft)
+        editing = draft
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
+        deleted?.let { outState.putSerializable("deleted",it); outState.putLong("undoUntil",undoUntil) }
         editing?.let { outState.putSerializable("alarmDraft", it) }
         super.onSaveInstanceState(outState)
     }
@@ -117,10 +156,9 @@ class ClockActivity : ComponentActivity() {
             it.dismiss()
             return
         }
-        currentFocus?.let {
-            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken,0)
-        }
+        hideKeyboard()
         if (pages.removeLastOrNull() != null) render()
+        else if (tab == 0 && editing != null) closeEditor()
     }
 
     fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
@@ -151,10 +189,10 @@ class ClockActivity : ComponentActivity() {
 
     fun render() {
         release()
-        footer = null
-        ui = ScreenControls(this, themeMode)
+        expandedCard = null
+        ui = materialScreen(themeMode)
         val page = pages.lastOrNull()
-        pop.isEnabled = page != null
+        pop.isEnabled = page != null || (tab == 0 && editing != null)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val header = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -165,13 +203,14 @@ class ClockActivity : ComponentActivity() {
                 LinearLayout.LayoutParams(0, -2, 1f))
             if (page == null) {
                 if (tab == 0) addView(ui.action(MaterialRoundedIcon.Settings,"Alarm settings") { settings() },dp(48),dp(48))
-                if (tab < 3 && (tab != 2 || store.timers.isNotEmpty())) addView(ui.primaryNavigationAction(MaterialRoundedIcon.Add,
+                if (tab < 3 && (tab != 2 || store.timers.isNotEmpty()) && (tab != 0 || editing == null)) addView(ui.primaryNavigationAction(MaterialRoundedIcon.Add,
                     listOf("Add alarm","Add city","Add timer")[tab]) {
-                    when (tab) { 0 -> editAlarm(); 1 -> addCity(); 2 -> addTimer() }
+                    when (tab) { 0 -> editAlarm(animate=true); 1 -> addCity(); 2 -> addTimer() }
                 }, dp(48), dp(48))
             }
         }
-        root.addView(header, -1, -2)
+        if (page != null || tab != 0 || editing == null || resources.configuration.screenHeightDp >= 740)
+            root.addView(header, -1, -2)
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, dp(16), dp(24))
@@ -181,7 +220,6 @@ class ClockActivity : ComponentActivity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         if (page != null) page.second()
         else {
-            editing = null
             when (tab) {
                 0 -> alarms()
                 1 -> world()
@@ -189,11 +227,26 @@ class ClockActivity : ComponentActivity() {
                 3 -> stopwatch()
             }
             if (tab == 0 || tab == 2) warnings()
+            if (tab == 0) undoBar()?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),0,dp(16),dp(4)) }) }
             root.addView(navigation(tab) { root.post { switchTab(it) } },-1,-2)
             val offset = offsets[tab]
-            if (offset > 0) scroll.post { scroll.scrollTo(0,offset) }
+            val card = expandedCard
+            if (card != null) {
+                animateEditor = false
+                card.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(v: View,l:Int,t:Int,r:Int,b:Int,ol:Int,ot:Int,or:Int,ob:Int) {
+                        if (card.height == 0) return
+                        if (card.height >= (card.content?.view?.height ?: 0)) card.removeOnLayoutChangeListener(this)
+                        scroll.scrollTo(0,(card.top - dp(8)).coerceAtLeast(0))
+                    }
+                })
+            } else scroll.post {
+                scroll.scrollTo(0,offset)
+                scroll.findViewWithTag<View>("Saved alarm")?.let {
+                    it.requestRectangleOnScreen(android.graphics.Rect(0,0,it.width,it.height),true)
+                }
+            }
         }
-        footer?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),dp(8),dp(16),dp(12)) }) }
         val maxWidth = dp(620)
         val outer = android.widget.FrameLayout(this)
         val params = android.widget.FrameLayout.LayoutParams(

@@ -91,15 +91,41 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
         manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, fire)
     }
 
-    fun save(alarm: Alarm) {
+    // A draft can outlive a skip, a snooze or the firing of a one-shot alarm.
+    private fun Alarm.edited(live: Alarm?, on: Boolean): Alarm {
+        val now = wallTime()
+        val minutes = snoozeMinutes.coerceIn(1, 60)
+        if (on && live?.enabled == true && live.hour == hour && live.minute == minute && live.days == days) {
+            val updated = live.copy(label = label, vibrate = vibrate, sound = sound, snoozeMinutes = minutes)
+            // Leave pending deliveries to FIRE, including a snooze that just expired.
+            if (live.snoozed || live.next <= now) return updated
+            return updated.scheduled(now)
+        }
+        return copy(enabled = on, skipDate = "", lastDate = "", snoozeMinutes = minutes).scheduled(now)
+    }
+
+    fun previewEdit(draft: Alarm): Alarm {
+        val live = alarms.find { it.id == draft.id }
+        return draft.edited(live, live?.enabled ?: true)
+    }
+
+    fun saveEdit(draft: Alarm) = putAlarm(draft, null)
+    fun save(alarm: Alarm) = putAlarm(alarm, alarm.enabled)
+
+    private fun putAlarm(draft: Alarm, enabled: Boolean?) {
+        val list = alarms.toMutableList()
+        val index = list.indexOfFirst { it.id == draft.id }
+        val live = list.getOrNull(index)
+        val updated = draft.edited(live, enabled ?: live?.enabled ?: true)
+        if (index < 0) list.add(updated) else list[index] = updated
+        write(list, timers, if (enabled == null) alerts else alerts - draft.id)
+    }
+
+    fun cancelSnooze(id: String) {
         val list = alarms
-        val old = list.find { it.id == alarm.id && it.enabled &&
-            it.hour == alarm.hour && it.minute == alarm.minute && it.days == alarm.days }
-        val updated = alarm.copy(skipDate = old?.skipDate.orEmpty(),
-            lastDate = old?.lastDate.orEmpty(),
-            snoozeMinutes = alarm.snoozeMinutes.coerceIn(1, 60)).scheduled(wallTime())
-        write(if (list.any { it.id == alarm.id }) list.map { if (it.id == alarm.id) updated else it }
-            else list + updated, timers, alerts - alarm.id)
+        val alarm = list.find { it.id == id && it.snoozed } ?: return
+        val resumed = alarm.copy(enabled = alarm.days != 0).scheduled(wallTime())
+        write(list.map { if (it.id == id) resumed else it }, timers, alerts)
     }
 
     fun skip(id: String) = changeSkip(id, true)
@@ -134,6 +160,12 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
         if (it.running) it else it.runFor(if (it.left > 0) it.left else it.duration, elapsedRealtime(), wallTime())
     }
     fun reset(id: String) = edit(id) { it.copy(left = it.duration, end = 0, wallEnd = 0) }
+    fun restoreDeleted(alarm: Alarm) {
+        if (alarms.any { it.id == alarm.id }) return
+        val restored = if (alarm.enabled && alarm.next <= wallTime()) alarm.scheduled(wallTime()) else alarm
+        write(alarms + restored, timers, alerts)
+    }
+
     fun delete(id: String) = write(alarms.filterNot { it.id == id }, timers.filterNot { it.id == id }, alerts - id)
 
     fun dismiss(id: String) {

@@ -35,7 +35,7 @@ class RingActivity : Activity() {
         val alerts = store.alerts
         if (alerts.isEmpty()) return finish()
         controls?.close()
-        val ui = ScreenControls(this, NativeThemeMode.DARK)
+        val ui = materialScreen(NativeThemeMode.DARK)
         controls = ui
         val alarms = store.alarms.associateBy { it.id }
         val timers = store.timers.associateBy { it.id }

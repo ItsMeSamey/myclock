@@ -80,4 +80,96 @@ class AlarmStoreTest {
         fresh.reconcile(timeChanged = true)
         assertEquals(deadline + 3600000, fresh.alarms.single().next)
     }
+
+    @Test fun editorKeepsDisabledAlarmOffUntilExplicitToggle() {
+        val store = openStore()
+        val alarm = Alarm(enabled = false, days = 127)
+        store.save(alarm)
+        val draft = alarm.copy(enabled = true, minute = 5, label = "Work")
+        val preview = store.previewEdit(draft)
+        assertFalse(preview.enabled)
+        assertEquals(0L, preview.next)
+        store.saveEdit(draft)
+        assertEquals(preview, store.alarms.single())
+        store.save(preview.copy(enabled = true))
+        assertEquals(now + 360000, store.alarms.single().next)
+    }
+
+    @Test fun editorTracksLiveSkipAndClearsItOnScheduleChange() {
+        val store = openStore()
+        val draft = Alarm(days = 127)
+        store.saveEdit(draft)
+        store.skip(draft.id)
+        val skipped = store.alarms.single()
+        assertTrue(skipped.skipDate.isNotEmpty())
+        store.saveEdit(draft.copy(label = "Work"))
+        assertEquals(skipped.copy(label = "Work"), store.alarms.single())
+        val changed = draft.copy(days = 31)
+        val preview = store.previewEdit(changed)
+        assertEquals("", preview.skipDate)
+        assertEquals(now + 60000, preview.next)
+        store.saveEdit(changed)
+        assertEquals(preview, store.alarms.single())
+    }
+
+    @Test fun staleEditCannotSwallowPendingDeliveryOrReactivateCompletedAlarm() {
+        val store = openStore()
+        val draft = Alarm()
+        store.saveEdit(draft)
+        now += 60001
+        store.saveEdit(draft.copy(label = "Due"))
+        store.fire()
+        assertEquals(listOf(draft.id), store.ringing)
+        store.saveEdit(draft.copy(label = "Ringing"))
+        assertFalse(store.alarms.single().enabled)
+        assertEquals(listOf(draft.id), store.ringing)
+        store.dismiss(draft.id)
+        assertTrue(store.ringing.isEmpty())
+    }
+
+    @Test fun metadataEditPreservesSnoozeDeadlineAndCancelResumesRepeat() {
+        val store = openStore()
+        val alarm = Alarm(days = 127)
+        store.saveEdit(alarm)
+        now += 60000
+        store.fire()
+        val tomorrow = store.alarms.single()
+        store.snooze(alarm.id)
+        val snoozed = store.alarms.single()
+        val draft = alarm.copy(label = "Wake", snoozeMinutes = 3)
+        val preview = store.previewEdit(draft)
+        assertEquals(snoozed.copy(label = "Wake", snoozeMinutes = 3), preview)
+        store.saveEdit(draft)
+        assertEquals(preview, store.alarms.single())
+        store.cancelSnooze(alarm.id)
+        assertEquals(tomorrow.copy(label = "Wake", snoozeMinutes = 3), store.alarms.single())
+    }
+
+    @Test fun changingTimeCancelsSnoozeAndAllowsSameDayAlarm() {
+        val store = openStore()
+        val alarm = Alarm(days = 127)
+        store.saveEdit(alarm)
+        now += 60000
+        store.fire()
+        store.snooze(alarm.id)
+        store.saveEdit(store.alarms.single().copy(minute = 15))
+        val next = store.alarms.single()
+        assertFalse(next.snoozed)
+        assertEquals("", next.lastDate)
+        assertEquals(now + 900000, next.next)
+    }
+
+    @Test fun cancellingOneShotSnoozeDisablesIt() {
+        val store = openStore()
+        val alarm = Alarm()
+        store.saveEdit(alarm)
+        now += 60000
+        store.fire()
+        store.snooze(alarm.id)
+        store.cancelSnooze(alarm.id)
+        val cancelled = store.alarms.single()
+        assertFalse(cancelled.enabled)
+        assertFalse(cancelled.snoozed)
+        assertEquals(0L, cancelled.next)
+    }
 }

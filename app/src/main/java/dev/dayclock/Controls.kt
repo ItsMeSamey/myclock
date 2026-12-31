@@ -94,3 +94,18 @@ fun ClockActivity.tonal(label: String, click: () -> Unit) =
         bind(label,true,ui.colors.buttonPalette)
         leases.add(this)
     }
+
+val materialAppearance = NativeUiAppearance(colorScheme = NativeColorScheme)
+
+fun android.app.Activity.materialScreen(mode: NativeThemeMode) =
+    ScreenControls(this, mode, ControlTheme.resolve(this, mode, materialAppearance))
+
+fun ClockActivity.joined(vararg rows: View): NativeGroupLayout {
+    val surface = ui.appearance.groupSurfaces.settingsGroup
+    return surface.create(this).apply {
+        surface.bindImmediately(this, ui.colors)
+        rows.forEachIndexed { i, view ->
+            addRow(view, NativeGroupLayout.LayoutParams(-1,-2).apply { dividerTop = i > 0 })
+        }
+    }
+}

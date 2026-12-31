@@ -38,13 +38,13 @@ class ClockTest {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
             val a = controller.get()
             a.editAlarm()
-            val row = a.body.getChildAt(0) as android.widget.LinearLayout
-            val minutes = row.getChildAt(2) as android.widget.EditText
+            val row = a.expandedCard!!
+            val minutes = row.findViewWithTag<android.widget.EditText>("Minute")!!
             minutes.setText("66")
-            assertFalse(a.footer!!.isEnabled)
+            assertFalse(row.findViewWithTag<android.view.View>("Save")!!.isEnabled)
             minutes.setText("43")
-            assertTrue(a.footer!!.isEnabled)
-            (a.body.getChildAt(2) as android.widget.EditText).setText("Flight")
+            assertTrue(row.findViewWithTag<android.view.View>("Save")!!.isEnabled)
+            (row.findViewWithTag<android.widget.EditText>("Name")!!).setText("Flight")
             controller.recreate()
             assertEquals("Flight",controller.get().editing?.label)
             assertEquals(43,controller.get().editing?.minute)
@@ -57,7 +57,7 @@ class ClockTest {
             val activity = controller.get()
             activity.store.save(Alarm())
             activity.editAlarm(activity.store.alarms.single())
-            assertTrue(activity.body.childCount >= 7)
+            assertNotNull(activity.expandedCard)
             activity.back()
             for (tab in 0..3) {
                 controller.newIntent(Intent().putExtra("tab",tab))

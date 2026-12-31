@@ -1,27 +1,19 @@
 package dev.dayclock
 
-import android.content.Intent
-import android.media.RingtoneManager
-import android.net.Uri
 import android.text.format.DateFormat
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.widget.doAfterTextChanged
 import smallthingz.ui.text.NativeTypographyRole.*
 import java.time.*
 import java.time.format.TextStyle
 import java.util.*
-import android.view.View
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
-import android.text.InputType
-import android.text.InputFilter
 import android.widget.ImageView
 import smallthingz.ui.components.*
 import java.time.format.DateTimeFormatter
 
 private val weekdays = DayOfWeek.values()
 private val presets = mapOf(0 to "Once", 31 to "Weekdays", 96 to "Weekends", 127 to "Every day")
-private fun DayOfWeek.bit() = 1 shl (value - 1)
 fun repeatLabel(mask: Int) = presets[mask] ?: weekdays.filter { mask and it.bit() != 0 }
     .joinToString(" ") { it.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
 
@@ -77,6 +69,9 @@ private fun ClockActivity.overview(next: Alarm?) {
 fun ClockActivity.alarms() {
     val all = store.alarms.sortedBy { it.hour * 60 + it.minute }
     val next = all.filter { it.enabled }.minByOrNull { it.next }
+    val draft = editing
+    if (draft != null && all.none { it.id == draft.id }) addEditor(draft,null)
+    if (all.isEmpty() && draft != null) return
     if (all.isEmpty()) {
         val dial = Dial(ui.colors)
         val side = minOf(264,resources.configuration.screenHeightDp / 3)
@@ -98,20 +93,25 @@ fun ClockActivity.alarms() {
         add(face,24)
         add(local,16)
         add(date,0)
-        add(ui.command("Set your first alarm",true) { editAlarm() }.apply {
+        add(ui.command("Set your first alarm",true) { editAlarm(animate=true) }.apply {
             setLeadingIcon(getDrawable(R.drawable.ic_alarm))
         },32)
         return
     }
-    overview(next)
+    if (draft == null || all.any { it.id == draft.id }) overview(next)
     add(ui.text(if (next == null) "All alarms off" else "Your alarms",TITLE_MEDIUM, muted = true),24)
     all.forEach { a ->
+        if (draft?.id == a.id) {
+            addEditor(draft,a)
+            return@forEach
+        }
         val value = time(a)
         val title = digits(value,39,!a.enabled)
         val summary = listOf(a.label,repeatLabel(a.days)).filter(String::isNotBlank).joinToString("  ·  ")
         val info = stack(title,ui.text(summary,BODY_MEDIUM,singleLine = false,muted = true),gap = 2).apply {
+            tag = "Expand ${a.id}"
             contentDescription = "Edit $value, $summary"
-            setOnClickListener { editAlarm(a) }
+            setOnClickListener { editAlarm(a,animate=true) }
         }
         val toggle = NativeToggleRow(this,View(this),null,NativeMaterialSwitchView(this,ui.colors,a.enabled)) { enabled ->
             store.save(a.copy(enabled = enabled))
@@ -120,10 +120,16 @@ fun ClockActivity.alarms() {
             bindToggle(a.enabled,true,ui.colors)
             leases.add(this)
         }
-        val content = withEnd(info,toggle,dp(84))
+        val open = ui.action(smallthingz.ui.icons.MaterialRoundedIcon.ArrowDropDown,"Expand $value") { editAlarm(a,animate=true) }
+        val actions = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(toggle,dp(80),-2)
+            addView(open,dp(44),dp(48))
+        }
+        val content = withEnd(info,actions)
         val extras = when {
             a.snoozed -> ui.command("Cancel snooze  ·  " + DateFormat.getTimeFormat(this).format(Date(a.next))) {
-                store.save(a.copy(enabled = a.days != 0))
+                store.cancelSnooze(a.id)
             }
             a.skipDate.isNotEmpty() -> ui.command("Undo skip  ·  " + LocalDate.parse(a.skipDate).format(DateTimeFormatter.ofPattern("EEE, MMM d"))) {
                 store.undoSkip(a.id)
@@ -131,148 +137,17 @@ fun ClockActivity.alarms() {
             a.days != 0 && a == next -> ui.command("Skip next alarm") { store.skip(a.id) }
             else -> null
         }
-        val card = stack(*listOfNotNull(content,extras).toTypedArray(),gap = 4).apply {
+        val saved = if (a.id == savedId) {
+            savedId = null
+            ui.text(if (a.enabled) "Saved · Rings in " + until(a.next) else "Saved · Alarm is off", BODY_MEDIUM).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                postDelayed({ visibility = View.GONE },4000)
+            }
+        } else null
+        val card = stack(*listOfNotNull(content,saved,extras).toTypedArray(),gap = 4).apply {
+            if (saved != null) tag = "Saved alarm"
             setPadding(dp(20),dp(14),dp(4),dp(if (extras == null) 16 else 6))
         }
         add(ui.group(card),10)
-    }
-}
-
-fun ClockActivity.editAlarm(original: Alarm? = null, restored: Alarm? = null) {
-    var draft = restored ?: original ?: Alarm()
-    page(if (original == null) "New alarm" else "Edit alarm") {
-        val full = DateFormat.is24HourFormat(this)
-        var period = draft.hour / 12
-        val hint = ui.text("",BODY_MEDIUM,singleLine = false,muted = true)
-        fun field(name: String, value: Int) = ui.field(name,false).apply {
-            applyStyle(NativeTextFieldStyle(minHeightDp = 96f,horizontalPaddingDp = 4f,
-                textStyle = NativeTextStyle(sizeSp = (if (resources.configuration.screenWidthDp < 355) 42f else 54f) / resources.configuration.fontScale.coerceAtLeast(1f),weight = 500)))
-            gravity = Gravity.CENTER
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setHorizontallyScrolling(false)
-            maxLines = 1
-            filters = arrayOf(InputFilter.LengthFilter(2))
-            setText("%02d".format(value))
-            setSelectAllOnFocus(true)
-        }
-        val hour = field("Hour",if (full) draft.hour else (draft.hour + 11) % 12 + 1)
-        val minute = field("Minute",draft.minute)
-        val save = ui.command(if (original == null) "Set alarm" else "Save alarm",true) {
-            store.save(draft.copy(enabled = true,label = draft.label.trim()))
-            back()
-        }
-        footer = save.apply { minimumHeight = dp(54) }
-        fun update() {
-            val h = hour.text.toString().toIntOrNull()
-            val m = minute.text.toString().toIntOrNull()
-            val valid = h != null && h in (if (full) 0..23 else 1..12) && m != null && m in 0..59
-            save.bind(if (original == null) "Set alarm" else "Save alarm",valid,ui.colors.buttonPalette)
-            if (!valid) {
-                hint.setText(if (full) "Enter a time from 00:00 to 23:59" else "Enter a time from 1:00 to 12:59")
-                return
-            }
-            draft = draft.copy(hour = if (full) h else h % 12 + period * 12,minute = m)
-            val changed = original?.hour != draft.hour || original.minute != draft.minute || original.days != draft.days
-            val target = draft.copy(enabled = true,skipDate = if (changed) "" else draft.skipDate,
-                lastDate = if (changed) "" else draft.lastDate).scheduled(System.currentTimeMillis()).next
-            hint.setText(whenDue(target) + "   ·   In " + until(target))
-            editing = draft
-        }
-        hour.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
-        minute.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-        hour.doAfterTextChanged {
-            update()
-            if (it?.length == 2 && hour.hasFocus()) { minute.requestFocus(); minute.selectAll() }
-        }
-        minute.doAfterTextChanged { update() }
-        val clock = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            val height = dp(100)
-            addView(hour,LinearLayout.LayoutParams(0,height,1f))
-            addView(ui.text(":",DISPLAY_SMALL).apply { setPadding(dp(8),0,dp(8),0) },-2,-2)
-            addView(minute,LinearLayout.LayoutParams(0,height,1f))
-            if (!full) {
-                val buttons = mutableListOf<NativeMaterialButtonView>()
-                fun bind() = buttons.forEachIndexed { i,b ->
-                    b.bind(if (i == 0) "AM" else "PM",true,if (i == period) ui.colors.primary else ui.colors.surfaceContainerHigh,
-                        if (i == period) ui.colors.onPrimary else ui.colors.onSurface)
-                    b.isSelected = i == period
-                }
-                repeat(2) { i -> buttons += ui.command("",true) { period = i; bind(); update() } }
-                bind()
-                addView(stack(*buttons.toTypedArray()),LinearLayout.LayoutParams(dp(78),-2).apply { marginStart = dp(10) })
-            }
-        }
-        add(clock,20)
-        add(hint,10)
-        tick(15000) { update() }
-        add(ui.field("Alarm name").apply {
-            setText(draft.label)
-            doAfterTextChanged { draft = draft.copy(label = it.toString()); editing = draft }
-        },22)
-        val repeat = ui.text("",TITLE_MEDIUM)
-        add(repeat,20)
-        val buttons = mutableListOf<NativeMaterialButtonView>()
-        val days = weekdays.toList()
-        fun select(mask: Int) {
-            draft = draft.copy(days = mask)
-            repeat.setText(if (mask == 0) "Repeat  ·  Once" else repeatLabel(mask))
-            buttons.forEachIndexed { i,b ->
-                val d = days[i]
-                val selected = mask and d.bit() != 0
-                b.bind(d.getDisplayName(TextStyle.NARROW,Locale.getDefault()),true,
-                    if (selected) ui.colors.primary else ui.colors.surfaceContainerHigh,
-                    if (selected) ui.colors.onPrimary else ui.colors.onSurface)
-                b.isSelected = selected
-                b.contentDescription = d.getDisplayName(TextStyle.FULL,Locale.getDefault()) + if (selected) ", selected" else ", off"
-            }
-            update()
-        }
-        val row = LinearLayout(this)
-        val recipe = ui.appearance.buttons.filled.let { it.copy(elevated = false,
-            surface = it.surface.copy(horizontalPaddingDp = 0,minimumWidthDp = 0,minimumHeightDp = 44)) }
-        days.forEach { d ->
-            val b = NativeMaterialButtonView(this,recipe,ui.theme.textDensity,ui.theme.sharedFontResolver,
-                onClick = { select(draft.days xor d.bit()) })
-            buttons.add(b)
-            leases.add(b)
-            row.addView(b,LinearLayout.LayoutParams(0,dp(46),1f).apply { setMargins(dp(2),0,dp(2),0) })
-        }
-        select(draft.days)
-        add(row)
-        add(line(ui.command("Once") { select(0) },ui.command("Weekdays") { select(31) },ui.command("Daily") { select(127) }),2)
-        val picker = activityResultRegistry.register("sound", ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == android.app.Activity.RESULT_OK) {
-                @Suppress("DEPRECATION")
-                val uri = it.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-                draft = draft.copy(sound = uri?.toString().orEmpty())
-                window.decorView.post { render() }
-            }
-        }
-        leases.add(AutoCloseable { picker.unregister() })
-        val sound = draft.sound.takeIf { it.isNotBlank() }?.let(Uri::parse)
-        val name = sound?.let { runCatching { RingtoneManager.getRingtone(this,it)?.getTitle(this) }.getOrNull() }
-        add(ui.group(ui.row("Sound",name ?: "Default alarm") {
-            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_ALARM)
-                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT,false)
-                .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,sound ?: android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
-            runCatching { picker.launch(intent) }.onFailure { startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
-        },ui.toggle("Vibrate",draft.vibrate) { draft = draft.copy(vibrate = it); editing = draft }))
-        add(ui.group(choice("Snooze",draft.snoozeMinutes,1..60,{ "$it min" }) {
-            draft = draft.copy(snoozeMinutes = it)
-            editing = draft
-        }))
-        if (original != null) add(ui.command("Delete alarm") {
-            page("Delete alarm?") {
-                add(ui.text(time(draft),DISPLAY_SMALL))
-                add(line(ui.command("Cancel") { back() },ui.command("Delete",true) {
-                    store.delete(draft.id)
-                    back()
-                    back()
-                }))
-            }
-        })
     }
 }
