@@ -116,6 +116,28 @@ class InlineEditorTest {
         }
     }
 
+    @Test fun addFromExpandedAlarmKeepsDraft() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
+            val a = c.get()
+            val alarm = Alarm(label="Work")
+            a.store.save(alarm)
+            a.tap("Expand ${alarm.id}")
+            a.tap("SATURDAY")
+            a.tap("Add alarm")
+            assertNotEquals(alarm.id,a.editing!!.id)
+            assertTrue(a.hasDraft(alarm.id))
+            assertNull(a.window.decorView.findViewWithTag<View>("Add alarm"))
+            a.tap("Save")
+            assertEquals(2,a.store.alarms.size)
+            assertEquals(0,a.store.alarms.first().days)
+            a.tap("Expand ${alarm.id}")
+            assertEquals(32,a.editing!!.days)
+        }
+    }
+
+    @Test @Config(qualifiers="en-rUS-w320dp-h640dp-xhdpi")
+    fun compactAddFromExpandedAlarm() = addFromExpandedAlarmKeepsDraft()
+
     @Test fun materialPaletteAndMidnight() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()

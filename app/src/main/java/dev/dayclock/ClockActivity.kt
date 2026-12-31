@@ -217,23 +217,34 @@ class ClockActivity : ComponentActivity() {
         val page = pages.lastOrNull()
         pop.isEnabled = page != null || (tab == 0 && editing != null)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val creating = tab == 0 && editing?.let { draft -> store.alarms.none { it.id == draft.id } } == true
+        val compact = resources.configuration.screenHeightDp < 740
         val header = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(if (page == null) 20 else 4), dp(12), dp(20), dp(8))
-            minimumHeight = dp(72)
-            if (page != null) addView(ui.action(MaterialRoundedIcon.ArrowBack, "Back", click = ::back))
-            addView(ui.text(page?.first ?: destinations[tab], NativeTypographyRole.HEADLINE_LARGE),
-                LinearLayout.LayoutParams(0, -2, 1f))
+            setPaddingRelative(dp(if (page == null) 20 else 4),0,dp(12),0)
+            minimumHeight = dp(if (compact) 56 else 72)
+            fun action(icon: MaterialRoundedIcon, label: String, click: () -> Unit) {
+                val button = ui.action(icon,label,click=click).apply {
+                    // The Material plus fills 14 of 24 units, the gear fills 20.
+                    val glyph = if (icon == MaterialRoundedIcon.Add) 34f else 24f
+                    bindStyle(ui.appearance.toolbars.action.copy(sizeDp=48f, glyphDp=glyph))
+                    accessibilityAction.tag = label
+                }
+                addView(button,dp(48),dp(48))
+            }
+            if (page != null) action(MaterialRoundedIcon.ArrowBack,"Back",::back)
+            val title = page?.first ?: if (creating) "New alarm" else destinations[tab]
+            addView(ui.text(title,NativeTypographyRole.HEADLINE_LARGE),LinearLayout.LayoutParams(0,-2,1f))
             if (page == null) {
-                if (tab == 0) addView(ui.action(MaterialRoundedIcon.Settings,"Alarm settings") { settings() },dp(48),dp(48))
-                if (tab < 3 && (tab != 2 || store.timers.isNotEmpty()) && (tab != 0 || editing == null)) addView(ui.primaryNavigationAction(MaterialRoundedIcon.Add,
-                    listOf("Add alarm","Add city","Add timer")[tab]) {
-                    when (tab) { 0 -> editAlarm(animate=true); 1 -> addCity(); 2 -> addTimer() }
-                }, dp(48), dp(48))
+                if (tab == 0) action(MaterialRoundedIcon.Settings,"Alarm settings",::settings)
+                when (tab) {
+                    0 -> if (!creating) action(MaterialRoundedIcon.Add,"Add alarm") { editAlarm(animate=true) }
+                    1 -> action(MaterialRoundedIcon.Add,"Add city",::addCity)
+                    2 -> if (store.timers.isNotEmpty()) action(MaterialRoundedIcon.Add,"Add timer",::addTimer)
+                }
             }
         }
-        if (page != null || tab != 0 || editing == null || resources.configuration.screenHeightDp >= 740)
-            root.addView(header, -1, -2)
+        root.addView(header,-1,-2)
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, dp(16), dp(24))
