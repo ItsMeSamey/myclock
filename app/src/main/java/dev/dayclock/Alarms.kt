@@ -43,6 +43,10 @@ fun dueDay(target: Long): String {
 }
 
 
+internal fun ClockActivity.alarmSection(vararg rows: View) = ui.group(*rows).apply {
+    setPaletteImmediately(ui.colors.surfaceContainer, ui.colors.border)
+}
+
 internal fun ClockActivity.alarmHeader(content: View, expanded: Boolean, click: () -> Unit) = LinearLayout(this).apply {
     addView(content,LinearLayout.LayoutParams(0,-2,1f))
     val arrow = ui.action(MaterialRoundedIcon.ArrowDropDown,if (expanded) "Collapse alarm" else "Expand alarm",click=click)
@@ -120,7 +124,7 @@ fun ClockActivity.alarms() {
             else -> null
         }
         val header = alarmHeader(row,false) { editAlarm(a,animate=true) }
-        val card = if (extras == null) outlinedSection(header) else outlinedSection(header,extras)
+        val card = if (extras == null) alarmSection(header) else alarmSection(header,extras)
         card.apply {
             if (a.id == savedId) {
                 savedId = null

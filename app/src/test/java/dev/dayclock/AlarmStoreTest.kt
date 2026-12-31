@@ -21,6 +21,26 @@ class AlarmStoreTest {
     private var now = LocalDate.of(2026, 3, 2).atTime(6, 59).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private fun openStore() = ClockStore(app) { now }
 
+    @Test fun createdTimersStayIdleUntilIndividuallyStarted() {
+        val store=openStore()
+        store.createTimer(0)
+        store.createTimer(120000,"Tea")
+        store.createTimer(120000,"Rice")
+        val saved=openStore().timers
+        assertEquals(listOf("Tea","Rice"),saved.map { it.label })
+        assertTrue(saved.all { !it.running && it.remaining()==120000L })
+        store.resume(saved.first().id)
+        val running=store.timers.first()
+        assertTrue(running.running)
+        assertEquals(saved.last(),store.timers.last())
+        store.createTimer(60000,"Toast")
+        assertEquals(running,openStore().timers.first())
+        store.resume(saved.last().id)
+        assertEquals(2,store.timers.count { it.running })
+        store.delete(saved.first().id)
+        assertEquals("Rice",store.timers.single { it.running }.label)
+    }
+
     @Test fun skipPersistsAndEditingScheduleResetsSkip() {
         val alarm = Alarm(days = 127)
         val store = openStore()

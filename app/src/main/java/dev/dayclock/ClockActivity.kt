@@ -186,6 +186,12 @@ class ClockActivity : ComponentActivity() {
         render()
     }
 
+    internal fun finishTimerCreation() {
+        offsets[2] = 0
+        back()
+        scroller?.scrollTo(0, 0)
+    }
+
     fun back() {
         leases.filterIsInstance<smallthingz.ui.common.DropdownGroup>().firstOrNull { it.isExpanded }?.let {
             it.dismiss()

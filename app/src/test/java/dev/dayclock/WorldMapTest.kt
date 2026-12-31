@@ -20,6 +20,26 @@ import kotlin.math.atan2
 @Config(sdk = [36], qualifiers = "en-rUS-w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WorldMapTest {
+    private val originalZone = java.util.TimeZone.getDefault()
+    @org.junit.Before fun london() { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/London")) }
+    @org.junit.After fun restoreZone() { java.util.TimeZone.setDefault(originalZone) }
+
+    @Test fun localPinExistsWithoutSavedCitiesAndAliasesShareOneStop() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
+            val a = c.get()
+            val home = "Europe/London"
+            val localOnly = WorldMap(a,a.ui.colors,emptyList(),home)
+            localOnly.layout(0,0,720,720)
+            assertNotNull(localOnly.projectedPin(home))
+            val globe = WorldMap(a,a.ui.colors,listOf("GB",home,"Asia/Tokyo"),home)
+            assertEquals(home,globe.selected)
+            globe.performClick()
+            assertEquals("Asia/Tokyo",globe.selected)
+            globe.performClick()
+            assertEquals(home,globe.selected)
+            assertEquals(globe.daylight(home),globe.daylight("GB"))
+        }
+    }
     @Test fun verticalDragKeepsDetailAndBlendsIntoThePage() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val activity=c.get()
@@ -91,6 +111,9 @@ class WorldMapTest {
             bitmap.recycle()
             val map = a.body.findViewWithTag<WorldMap>("World map")
             assertTrue(map.width > 0)
+            val local = a.body.findViewWithTag<android.view.View>("Local clock")
+            assertSame(map.parent,local.parent)
+            assertTrue(local.bottom > map.top && local.bottom < map.bottom)
             assertEquals("Europe/London", map.selected)
             // London lies directly north of the initial view center. Its screen
             // direction measures the apparent roll independently of globe size.
@@ -121,6 +144,8 @@ class WorldMapTest {
             map.select("Asia/Tokyo")
             assertEquals("Asia/Tokyo", map.selected)
             assertTrue(map.contentDescription.contains("Tokyo"))
+            assertTrue(local.performClick())
+            assertEquals("Europe/London",map.selected)
             assertEquals(cities, prefs.getString("zones", null))
         }
     }

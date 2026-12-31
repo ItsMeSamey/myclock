@@ -175,7 +175,7 @@ fun ClockActivity.addEditor(initial: Alarm) {
     val details = stack(hint,days,label,sound,gap=0)
     val wrap = ui.expansion(lifecycleScope,!animateEditor) { details }
     editorDetails = wrap
-    val editor = outlinedSection(alarmHeader(clock,true,::closeEditor),wrap)
+    val editor = alarmSection(alarmHeader(clock,true,::closeEditor),wrap)
     expandedCard = editor
     add(editor,10)
     if (animateEditor) wrap.visible(true)

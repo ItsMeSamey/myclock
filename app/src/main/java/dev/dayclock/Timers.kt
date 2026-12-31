@@ -1,11 +1,11 @@
 package dev.dayclock
 
 import android.text.format.DateFormat
-import android.view.Gravity
-import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import smallthingz.ui.components.NativeDeterminateLinearProgress
 import smallthingz.ui.components.NativeDurationWheelView
+import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.icons.MaterialRoundedIcon
 import smallthingz.ui.text.NativeTypographyRole
 import java.util.Date
@@ -15,18 +15,18 @@ private fun countdownText(seconds: Long): String {
     return if (seconds < 3600) clock else "${seconds / 3600}:$clock"
 }
 
-private fun ClockActivity.presets(select: (Int) -> Unit) {
+private fun ClockActivity.presets(select: (Int) -> Unit): LinearLayout {
     val buttons = listOf(1, 3, 5, 10, 15, 25).map { minutes ->
         ui.command("${minutes}m") { select(minutes) }.apply { contentDescription = "$minutes min" }
     }
-    val width = dp(resources.configuration.screenWidthDp - 32)
+    val width = dp(minOf(620, resources.configuration.screenWidthDp) - 32)
     val cell = buttons.maxOf { it.preferredWidth(false) }
     val columns = listOf(6, 3, 2).firstOrNull { it * cell <= width } ?: 1
-    for (row in buttons.chunked(columns)) {
-        add(LinearLayout(this).apply {
+    return stack(*buttons.chunked(columns).map { row ->
+        LinearLayout(this).apply {
             for (preset in row) addView(preset, LinearLayout.LayoutParams(0, dp(48), 1f))
-        }, 0)
-    }
+        }
+    }.toTypedArray(), gap = 0)
 }
 
 private fun ClockActivity.timerSpace(weight: Float) {
@@ -42,8 +42,8 @@ fun ClockActivity.timers() {
     val time = DateFormat.getTimeFormat(this)
     val single = timers.size == 1
     if (single) timerSpace(2f)
-    timers.forEachIndexed { index, timer ->
-        val ready = !timer.running && (timer.left == timer.duration || timer.left == 0L)
+    for (timer in timers) {
+        val ready = !timer.running && (timer.left >= timer.duration || timer.left == 0L)
         val title = listOfNotNull(
             timer.label.takeIf { it.isNotBlank() },
             when {
@@ -56,7 +56,9 @@ fun ClockActivity.timers() {
         val density = resources.displayMetrics.density
         val ink = ui.colors.primary
         val track = ui.colors.surfaceContainerHighest
-        val progress = NativeDeterminateLinearProgress(this, ink, track, density)
+        val progress = NativeDeterminateLinearProgress(this, ink, track, density).apply {
+            if (ready) visibility = android.view.View.INVISIBLE
+        }
         var shown = -1L
         fun display() {
             val left = timer.remaining()
@@ -74,43 +76,51 @@ fun ClockActivity.timers() {
             ready -> "Start"
             else -> "Resume"
         }
-        val reset = ui.command("Reset", enabled = !ready) { store.reset(timer.id) }
+        val reset = ui.command("Reset", enabled = timer.running || timer.left != timer.duration) { store.reset(timer.id) }
         val toggle = playControl(action, timer.running) {
             if (timer.running) store.pause(timer.id) else store.resume(timer.id)
         }
         val extend = ui.command("+1 min") { store.extend(timer.id) }
         val cell = maxOf(reset.preferredWidth(false), toggle.preferredWidth(true), extend.preferredWidth(false))
-        val controls = if (cell * 3 <= dp(resources.configuration.screenWidthDp - 48))
+        val controls = if (cell * 3 <= dp(minOf(620,resources.configuration.screenWidthDp) - if (single) 48 else 80))
             line(reset, toggle, extend) else stack(toggle, line(reset, extend))
         val description = timer.label.ifBlank { countdownText(timer.duration / 1000) }
         val remove = ui.action(MaterialRoundedIcon.Delete, "Delete timer $description") { store.delete(timer.id) }
-        val readout = if (title.isEmpty()) remaining else stack(
-            ui.text(title, NativeTypographyRole.BODY_MEDIUM, muted = true), remaining, gap = 0)
-        add(withEnd(readout, remove, dp(48)), if (index == 0) 16 else 28)
-        add(progress, 8)
+        val readout = if (title.isBlank()) remaining else stack(ui.text(title, NativeTypographyRole.BODY_MEDIUM, muted = true), remaining, gap = 0)
+        val heading = withEnd(readout, remove, dp(48))
         if (single) {
-            add(ui.text("Quick start", NativeTypographyRole.TITLE_MEDIUM), 32)
-            presets { store.start(it * 60_000L) }
+            add(heading, 16)
+            add(progress, 8)
             timerSpace(1f)
+            add(controls, 16)
+        } else {
+            add(outlinedSection(stack(heading, progress, controls, gap = 12).apply {
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+            }).apply { tag = timer.id })
         }
-        add(controls.apply { gravity = Gravity.CENTER_VERTICAL }, 16)
     }
-    if (single) return
-    add(ui.text("Quick start", NativeTypographyRole.TITLE_MEDIUM), 32)
-    presets { store.start(it * 60_000L) }
 }
 
 fun ClockActivity.addTimer() = page("New timer") { timerEditor() }
 
 private fun ClockActivity.timerEditor() {
     var seconds = 300
-    val name = ui.field("Name (optional)")
-    val start = playControl("Start") {
-        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(name.windowToken, 0)
-        store.start(seconds * 1000L, name.text.toString().trim())
-        back()
-    }
     var moving = false
+    val name = ui.appearance.joinedFields.createField(this, ui.colors, "Timer name").apply {
+        editor.tag = "Timer name"
+        editor.setSingleLine(true)
+        editor.imeOptions = EditorInfo.IME_ACTION_DONE
+    }
+    val create = ui.command("Create timer", true) {
+        if (moving || seconds <= 0) return@command
+        hideKeyboard()
+        store.createTimer(seconds * 1000L, name.editor.text.toString().trim())
+        finishTimerCreation()
+    }.apply {
+        tag = "Create timer"
+        minimumHeight = dp(56)
+    }
+    fun validate() = create.bind("Create timer", !moving && seconds > 0, ui.colors.buttonPalette)
     val wheel = NativeDurationWheelView(this).apply {
         setAppearance(ui.appearance.durationWheel.copy(
             profileWidthFraction=0f, profileGapDp=0f, heightDp=184f, radiusDp=68f, rowDp=52f,
@@ -118,27 +128,22 @@ private fun ClockActivity.timerEditor() {
         setAccessibilityLabel("Timer duration")
         setMaximumDurationSeconds(359999.0)
         setDurationSeconds(seconds.toDouble())
-        onDurationChanged = { seconds = it }
-        onInteractionStart = {
-            moving = true
-            start.bind("Start", false, ui.colors.buttonPalette)
-        }
-        onInteractionEnd = {
-            moving = false
-            start.bind("Start", seconds > 0, ui.colors.buttonPalette)
-        }
+        onDurationChanged = { seconds = it; validate() }
+        onInteractionStart = { moving = true; validate() }
+        onInteractionEnd = { moving = false; validate() }
     }
     wheel.tag = "Duration"
-    body.setPadding(dp(16),dp(8),dp(16),controlInset())
-    timerSpace(2.4f)
-    add(wheel,0)
-    presets { minutes ->
+    val choices = presets { minutes ->
         if (moving) return@presets
         seconds = minutes * 60
         wheel.setDurationSeconds(seconds.toDouble())
-        start.bind("Start", true, ui.colors.buttonPalette)
+        validate()
     }
+    body.setPadding(dp(16),dp(8),dp(16),controlInset())
+    timerSpace(4f)
+    add(outlinedSection(wheel, choices).apply {
+        addRow(name, NativeGroupLayout.LayoutParams(-1, -2).apply { dividerTop = true })
+    }, 0)
     timerSpace(1f)
-    add(name)
-    add(start, 20)
+    add(create, 20)
 }

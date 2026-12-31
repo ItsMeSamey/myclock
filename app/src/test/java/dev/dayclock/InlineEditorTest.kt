@@ -89,7 +89,14 @@ class InlineEditorTest {
             assertTrue(editor.height > 0)
             editor.findViewWithTag<EditText>("Name").setText("Class")
             editor.findViewWithTag<NativeDurationWheelView>("Hour").onDurationChanged!!(0)
-            editor.findViewWithTag<smallthingz.ui.components.NativeSegmentedChoice>("Period").choiceView("1")!!.performClick()
+            val period=editor.findViewWithTag<smallthingz.ui.components.NativeSegmentedChoice>("Period")
+            val am=period.choiceView("0")!!
+            val pm=period.choiceView("1")!!
+            assertTrue(am.height>0)
+            assertEquals(am.bottom,pm.top)
+            assertEquals(0f,period.choiceStyle.radiusDp,0f)
+            assertTrue(period.movingSelectionBackground)
+            pm.performClick()
             a.tap("SATURDAY")
             assertEquals(63,a.editing!!.days)
             a.tap("Done")

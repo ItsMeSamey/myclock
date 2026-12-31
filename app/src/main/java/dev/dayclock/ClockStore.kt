@@ -145,6 +145,10 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
         if (updated != list) write(updated, timers, alerts)
     }
 
+    fun createTimer(duration: Long, label: String = "") {
+        if (duration > 0) write(alarms, timers + Countdown(duration = duration, label = label), alerts)
+    }
+
     fun start(duration: Long, label: String = "") {
         if (duration <= 0) return
         val timer = Countdown(duration = duration, label = label)

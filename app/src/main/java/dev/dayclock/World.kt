@@ -5,6 +5,7 @@ import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
+import android.widget.FrameLayout
 import androidx.core.widget.doAfterTextChanged
 import smallthingz.ui.icons.MaterialRoundedIcon as Icon
 import smallthingz.ui.icons.MaterialRoundedIconDrawable
@@ -104,11 +105,22 @@ fun ClockActivity.world() {
     val zones = worldZones()
     val time = clockFormat()
     val date = DateTimeFormatter.ofPattern("EEE, MMM d")
-    val localTime = digits("", 44)
-    val localDate = ui.text("", Role.BODY_MEDIUM, muted = true)
-    add(stack(localTime, localDate, gap = 0), 0)
-    val map = WorldMap(this, ui.colors, zones)
-    add(map, 8)
+    val home = ZoneId.systemDefault().id
+    val map = WorldMap(this, ui.colors, zones, home)
+    val localTime = digits("",44).apply { gravity = Gravity.CENTER }
+    val localDate = ui.text("",Role.BODY_MEDIUM)
+    val localClock = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        tag = "Local clock"
+        addView(localTime,-1,-2)
+        addView(localDate,-2,-2)
+        if (map.daylight(home) != null) setOnClickListener { map.select(home) }
+    }
+    add(FrameLayout(this).apply {
+        addView(map,-1,-2)
+        addView(localClock,-1,-2)
+    },0)
     val pages = cityPages(zones, resources.configuration.screenWidthDp >= 440)
     val pageNumber = ui.text("", Role.LABEL_LARGE, muted = true)
     var index = 0
@@ -117,6 +129,9 @@ fun ClockActivity.world() {
         val local = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)
         localTime.text = time.format(local).clockFace()
         localDate.setText(date.format(local))
+        localClock.isSelected = map.selected == home
+        localClock.contentDescription = "Local time, ${time.format(local)}, ${date.format(local)}"
+        map.contentDescription = "World map, local time ${time.format(local)}"
         updates.forEach { it(local) }
     }
     fun turn(step: Int) {

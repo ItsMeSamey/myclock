@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
+import android.widget.EditText
 import androidx.core.view.descendants
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +15,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeDurationWheelView
+import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeText
 import java.time.Duration
 
@@ -49,10 +52,68 @@ class PlaybackLayoutTest {
             a.addTimer()
             val editor = a.screen()
             val wheel = editor.bounds("Duration")
-            val start = editor.bounds("Playback")
+            val create = editor.bounds("Create timer")
             assertEquals(editor.width / 2f, wheel.exactCenterX(), a.dp(2).toFloat())
             assertEquals(editor.height / 2f, wheel.exactCenterY(), editor.height * .08f)
-            assertTrue(start.top > wheel.bottom && start.centerY() > editor.height * .80f)
+            val name = editor.bounds("Timer name")
+            assertTrue(name.top >= wheel.bottom && create.top > name.bottom)
+            assertTrue(create.centerY() > editor.height * .80f)
+            val group = a.body.descendants.filterIsInstance<NativeGroupLayout>()
+                .first { it.findViewWithTag<View>("Duration") != null }
+            assertNotNull(group.findViewWithTag<View>("Timer name"))
+        }
+    }
+
+    @Test fun createTimersWithoutStartingThenRunIndependently() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
+            val a = controller.get()
+            a.switchTab(2)
+            fun save(label: String, minutes: Int) {
+                val editor = a.screen()
+                val before = a.store.timers
+                val create = editor.findViewWithTag<View>("Create timer")
+                val wheel = editor.findViewWithTag<NativeDurationWheelView>("Duration")
+                assertNull(editor.findViewWithTag<View>("Playback"))
+                wheel.onInteractionStart!!()
+                assertFalse(create.isEnabled)
+                wheel.onDurationChanged!!(0)
+                wheel.onInteractionEnd!!()
+                assertFalse(create.isEnabled)
+                val preset = editor.descendants.filterIsInstance<NativeMaterialButtonView>()
+                    .single { it.label.getText() == "${minutes}m" }
+                assertTrue(preset.performClick())
+                assertEquals(before, a.store.timers)
+                editor.findViewWithTag<EditText>("Timer name").setText(" $label ")
+                assertTrue(create.performClick())
+                val timer = a.store.timers.last()
+                assertEquals(label, timer.label)
+                assertEquals(minutes * 60_000L, timer.duration)
+                assertEquals(timer.duration, timer.left)
+                assertFalse(timer.running)
+                assertEquals(0L, timer.wallEnd)
+            }
+            save("Coffee", 3)
+            assertTrue(a.screen().findViewWithTag<View>("Add timer").performClick())
+            save("Tea", 5)
+            val timers = ClockStore(a).timers
+            assertEquals(2, timers.size)
+            val (coffee, tea) = timers
+            assertNotEquals(coffee.id, tea.id)
+            fun toggle(timer: Countdown) {
+                val card = a.screen().findViewWithTag<View>(timer.id)
+                assertTrue(card.findViewWithTag<View>("Playback").performClick())
+            }
+            toggle(coffee)
+            assertEquals(tea, a.store.timers.last())
+            toggle(tea)
+            assertTrue(a.store.timers.all { it.running })
+            val runningTea = a.store.timers.last()
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+            toggle(coffee)
+            assertFalse(a.store.timers.first().running)
+            assertEquals(runningTea, a.store.timers.last())
+            a.store.delete(coffee.id)
+            assertEquals(runningTea, a.store.timers.single())
         }
     }
 

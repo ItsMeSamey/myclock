@@ -8,6 +8,7 @@ val destinations = listOf("Alarms", "World clock", "Timers", "Stopwatch")
 private val symbols = intArrayOf(R.drawable.ic_alarm,R.drawable.ic_public,R.drawable.ic_hourglass_empty,R.drawable.ic_timer)
 
 fun ClockActivity.navigation(tab: Int, navigate: (Int) -> Unit) = LinearLayout(this).apply {
+    background = NativeForeground.foregroundDrawable(ui.colors.surfaceContainerHigh, ui.colors.pageControls)
     setPadding(dp(4),dp(4),dp(4),dp(8))
     destinations.forEachIndexed { index, title ->
         val selected = index == tab

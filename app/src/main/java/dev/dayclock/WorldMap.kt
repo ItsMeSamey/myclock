@@ -175,18 +175,22 @@ private class GlobeTexture(val size: Int) {
     }
 }
 
-internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List<String>) : View(context) {
+internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List<String>,
+                        private val homeZone: String? = null) : View(context) {
     companion object { private var atlas: Atlas? = null }
     private val geography = atlas ?: Atlas(context).also { atlas = it }
-    private val pins = zones.distinct().mapNotNull { id ->
+    private val byCity = (listOfNotNull(homeZone) + zones).distinct().mapNotNull { id ->
         geography.locations[id.substringAfter('|')]?.copy(id = id)
-    }
-    private val byCity = pins.associateBy { it.id }
+    }.associateBy { it.id }
+    // IANA aliases can name the same city. Draw and hit-test its location only once.
+    private val pins = byCity.values.distinctBy { it.position }
+    private val home = homeZone?.let(byCity::get)
     fun daylight(id: String) = byCity[id]?.let { (it.position dot light) > 0 }
 
     private var current = 0
     private var arcs = buildArcs()
-    val selected get() = pins.getOrNull(current)?.id
+    var selected = pins.firstOrNull()?.id
+        private set
     var onSelect: (String) -> Unit = {}
     private val density = resources.displayMetrics.density
     private val radius get() = min(width,height)*.489f
@@ -205,9 +209,12 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private val gpu by lazy { if (Build.VERSION.SDK_INT>=33) runCatching { GlobeShader(geography.land) }.getOrNull() else null }
     private val fade=Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
     override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
-        if (h>0) fade.shader=LinearGradient(0f,0f,0f,h.toFloat(),
-            intArrayOf(0,ColorUtils.setAlphaComponent(Color.BLACK,85),Color.BLACK,Color.BLACK,ColorUtils.setAlphaComponent(Color.BLACK,85),0),
-            floatArrayOf(0f,.065f,.21f,.79f,.935f,1f),Shader.TileMode.CLAMP)
+        if (h<=0) return
+        val edge = ColorUtils.setAlphaComponent(Color.BLACK,85)
+        val clock = if (homeZone == null) .065f else (density * 76 / h).coerceIn(.17f,.29f)
+        fade.shader=LinearGradient(0f,0f,0f,h.toFloat(),
+            intArrayOf(0,edge,Color.BLACK,Color.BLACK,edge,0),
+            floatArrayOf(0f,clock,clock+.145f,.79f,.935f,1f),Shader.TileMode.CLAMP)
     }
     private var dirty = true
     private var orbit = Orbit(ZonedDateTime.now())
@@ -246,8 +253,9 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     }
 
     fun select(id: String) {
-        val index = pins.indexOfFirst { it.id == id }
-        if (index<0) return
+        val target = byCity[id] ?: return
+        val index = pins.indexOfFirst { it.position == target.position }
+        selected = id
         animator.cancel()
         if (index != current) {
             current = index
@@ -271,7 +279,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
-        val height=(resources.configuration.screenHeightDp-455).coerceIn(196,420)
+        val height=(resources.configuration.screenHeightDp-390).coerceIn(240,420)
         setMeasuredDimension(w,resolveSize(min(w,(density*height).roundToInt()),heightSpec))
     }
 
@@ -417,8 +425,9 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         canvas.drawPoints(nightDots,0,night,brush)
         pins.getOrNull(current)?.let { active ->
             routes(canvas)
-            for (pin in pins) if (pin!=active) marker(canvas,pin.position,false)
-            marker(canvas,active.position,true)
+            for (pin in pins) if (pin!=active && pin!=home) marker(canvas,pin,false)
+            if (active!=home) marker(canvas,active,true)
+            home?.let { marker(canvas,it,it==active) }
         }
         canvas.restore()
         canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),fade)
@@ -462,18 +471,21 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         brush.style=Paint.Style.FILL
     }
 
-    private fun marker(canvas: Canvas, p: Vec, active: Boolean) {
+    private fun marker(canvas: Canvas, pin: Pin, active: Boolean) {
+        val p = pin.position
         if ((p dot camera.front)<0) return
         val x=(p dot camera.right).toFloat()
         val y=-(p dot camera.up).toFloat()
-        if (active) {
+        val local = pin == home
+        val size = when { local -> .076f; active -> .064f; else -> .043f }
+        if (active || local) {
             brush.color=Color.WHITE
-            brush.alpha=62
-            canvas.drawCircle(x,y,.11f,brush)
+            brush.alpha=if (active) 76 else 48
+            canvas.drawCircle(x,y,size*1.6f,brush)
         }
         brush.color=Color.WHITE
-        canvas.drawCircle(x,y,if(active) .065f else .043f,brush)
-        brush.color=if(active) selectedColor else pinColor
-        canvas.drawCircle(x,y,if(active) .043f else .026f,brush)
+        canvas.drawCircle(x,y,size,brush)
+        brush.color=if(local || (active && home==null)) selectedColor else pinColor
+        canvas.drawCircle(x,y,size*.67f,brush)
     }
 }
