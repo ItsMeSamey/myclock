@@ -26,7 +26,8 @@ class ClockTest {
         store.snooze(alarm.id)
         assertTrue(store.alarms.single().snoozed)
         assertTrue(store.ringing.isEmpty())
-        now += 600_000
+        assertEquals(now + 900_000,store.alarms.single().next)
+        now += 900_000
         ClockStore(app) { now }.fire()
         assertEquals(listOf(alarm.id), store.ringing)
         store.dismiss(alarm.id)

@@ -1,6 +1,7 @@
 package dev.dayclock
 
 import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
@@ -10,51 +11,51 @@ import android.view.View
 import smallthingz.ui.common.*
 import smallthingz.ui.components.*
 
-fun ClockActivity.choice(label: String, value: Int, range: IntRange, format: (Int) -> String = { "%02d".format(it) }, change: (Int) -> Unit): View {
-    val group = leases.filterIsInstance<DropdownGroup>().firstOrNull() ?: DropdownGroup(
-        ui.theme, { findViewById(android.R.id.content) }, { !isFinishing },
-        DropdownSelectionPolicy.EXPLICIT, DropdownDismissPolicy.CANCEL).also { leases.add(it) }
-    val content = DropdownContent(label, value, range.toList(), format)
-    lateinit var field: DropdownField<Int>
-    field = group.field(this, content) {
-        field.bind(content.copy(selected = it))
-        change(it)
-    }
-    leases.add(field)
-    return field.view
-}
+private fun Context.alarmSettings() = createDeviceProtectedStorageContext().getSharedPreferences("alarm_settings", 0)
+
+fun Context.alarmVibration(): Boolean = alarmSettings().getBoolean("vibrate", true)
 
 fun ClockActivity.warnings(review: Boolean = false) {
     val rows = mutableListOf<View>()
+    if (review) rows.add(ui.toggle("Vibrate for alarms", alarmVibration()) {
+        alarmSettings().edit().putBoolean("vibrate", it).apply()
+    }.apply { tag = "Alarm vibration" })
     val nm = getSystemService(NotificationManager::class.java)!!
     val uri = Uri.parse("package:$packageName")
+    fun open(intent: Intent) {
+        runCatching { startActivity(intent) }
+            .recoverCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)) }
+            .onFailure { add(ui.text("Open Clock in system settings")) }
+    }
     fun warn(label: String, action: String) {
-        rows.add(ui.row(label) {
-            runCatching { startActivity(Intent(action, uri)) }.onFailure {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
-            }
+        rows.add(ui.row(label) { open(Intent(action, uri)) })
+    }
+    fun needed() = review || rows.isEmpty()
+    if (!store.exact) warn("Allow exact alarms", Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+    val muted = getSystemService(AudioManager::class.java)!!.getStreamVolume(AudioManager.STREAM_ALARM) == 0
+    if (review || (rows.isEmpty() && muted)) {
+        rows.add(ui.row(if (muted) "Turn up alarm volume" else "Alarm volume") {
+            open(Intent(Settings.ACTION_SOUND_SETTINGS))
         })
     }
-    if (!store.exact) warn("Allow exact alarms", Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-    if (!nm.areNotificationsEnabled()) rows.add(ui.row("Allow notifications") {
+    if (needed() && !nm.areNotificationsEnabled()) rows.add(ui.row("Allow notifications") {
         if (Build.VERSION.SDK_INT >= 33 && !getPreferences(0).getBoolean("asked",false)) {
             getPreferences(0).edit().putBoolean("asked",true).apply()
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),1)
-        } else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
+        } else open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
     })
-    if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent())
+    if (needed() && nm.areNotificationsEnabled() &&
+        (nm.getNotificationChannel(RING_CHANNEL)?.importance ?: NotificationManager.IMPORTANCE_HIGH) < NotificationManager.IMPORTANCE_HIGH) {
+        rows.add(ui.row("Enable alarm pop-ups") {
+            open(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID,RING_CHANNEL))
+        }.apply { tag = "Alarm channel" })
+    }
+    if (needed() && Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent())
         warn("Allow lock screen alarms", Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
-    val muted = getSystemService(AudioManager::class.java)!!.getStreamVolume(AudioManager.STREAM_ALARM) == 0
-    if (muted || review) {
-        rows.add(ui.row(if (muted) "Turn up alarm volume" else "Alarm volume") {
-            startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
-        })
-    }
-    when {
-        rows.isEmpty() -> return
-        review || rows.size == 1 -> add(ui.group(*rows.toTypedArray()))
-        else -> add(ui.group(ui.row("Review alarm settings", accessory = ui.text(rows.size.toString())) { settings() }))
-    }
+    if (review) add(joined(*rows.toTypedArray()), 8)
+    else rows.firstOrNull()?.let { add(ui.group(it).apply { tag = "Alarm fix" }, 8) }
 }
 
 // The library's case-insensitive screen check treats button calls as Android constructors.

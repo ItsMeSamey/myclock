@@ -11,7 +11,7 @@ import android.media.ToneGenerator
 import android.net.Uri
 import android.os.*
 
-private const val CHANNEL = "ringing"
+internal const val RING_CHANNEL = "ringing"
 internal const val ALERT = 41
 
 internal fun Context.startRinging(store: ClockStore) {
@@ -43,7 +43,7 @@ internal fun Context.missedNotification(id: String, at: Long, label: String, tim
 }
 
 private fun Context.ringNotification(store: ClockStore, id: String, fallback: Boolean = false): Notification {
-    val channel = NotificationChannel(if (fallback) "backup" else CHANNEL,
+    val channel = NotificationChannel(if (fallback) "backup" else RING_CHANNEL,
         if (fallback) "Backup alerts" else "Alarms and timers", NotificationManager.IMPORTANCE_HIGH)
     if (fallback) {
         channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
@@ -55,7 +55,6 @@ private fun Context.ringNotification(store: ClockStore, id: String, fallback: Bo
     val title = alarm?.label?.ifBlank { "Alarm" } ?: timer?.label?.ifBlank { "Timer" } ?: "Clock"
     val alerts = store.alerts
     val others = alerts.size - 1
-    val minutes = alarm?.snoozeMinutes ?: 10
     val detail = if (alarm == null) "Time’s up" else "Alarm ringing"
     val open = PendingIntent.getActivity(this, 0, Intent(this, RingActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
@@ -73,7 +72,7 @@ private fun Context.ringNotification(store: ClockStore, id: String, fallback: Bo
         }
         .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
         .setContentIntent(open).setFullScreenIntent(open, true).setOngoing(true).setTimeoutAfter(if (fallback) RING_LIMIT else 0L)
-        .addAction(if (timer == null) action(SNOOZE, "Snooze $minutes min") else action(REPEAT_TIMER, "Repeat timer"))
+        .addAction(if (timer == null) action(SNOOZE, "Snooze $DEFAULT_SNOOZE min") else action(REPEAT_TIMER, "Repeat timer"))
         .addAction(action(DISMISS, "Dismiss")).build()
 }
 
@@ -146,7 +145,7 @@ class RingService : Service() {
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         vibrator.cancel()
-        if (alarm?.vibrate != false) vibrator.vibrate(
+        if (alarm == null || alarmVibration()) vibrator.vibrate(
             VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0), attributes)
         // Custom sounds may require slow provider I/O. Keep dismiss and vibration responsive.
         player.post {

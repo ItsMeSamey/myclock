@@ -83,8 +83,8 @@ class ScheduleTest {
 
     @Test fun snoozeOverMidnightPreservesNextOccurrence() {
         val now = at("2026-03-02T23:59:00Z")
-        val alarm = Alarm(hour = 23, minute = 59, days = 127, snoozeMinutes = 5).fired(now, utc)
-        val snoozed = alarm.snooze(now, 2000)
+        val alarm = Alarm(hour = 23, minute = 59, days = 127).fired(now, utc)
+        val snoozed = alarm.snooze(now, 2000, 5)
         assertEquals(now + 300000, snoozed.next)
         assertEquals(302000L, snoozed.snoozeEnd)
         assertEquals(alarm.next, snoozed.fired(snoozed.next, utc).next)

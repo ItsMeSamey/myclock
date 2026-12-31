@@ -52,7 +52,7 @@ private fun ClockActivity.overview(next: Alarm?) {
     val dial = Dial(ui.colors)
     val side = if (resources.configuration.screenWidthDp < 365) 90 else 116
     val face = ImageView(this).apply { setImageDrawable(dial); minimumHeight = dp(side) }
-    val info = if (next == null) stack(label,detail) else stack(label,big,gap=2)
+    val info = if (next == null) stack(big,detail) else stack(label,big,gap=2)
     val card = panel(withEnd(info,face,dp(side)))
     ui.appearance.groupSurfaces.rangeBufferPill.copy(cornerRadiusDp = 26f,fillAlpha = .58f).bindImmediately(card,ui.colors)
     add(card,8)
@@ -94,7 +94,10 @@ fun ClockActivity.alarms() {
         },32)
         return
     }
-    if (draft == null) overview(next)
+    if (draft == null) {
+        overview(next)
+        if (next != null) warnings()
+    }
     all.forEach { a ->
         if (draft?.id == a.id) {
             addEditor(draft,a)
@@ -135,15 +138,12 @@ fun ClockActivity.alarms() {
             a.days != 0 && a == next -> ui.command("Skip next") { store.skip(a.id) }
             else -> null
         }
-        val saved = if (a.id == savedId) {
-            savedId = null
-            ui.text("Saved", BODY_MEDIUM).apply {
-                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                postDelayed({ visibility = View.GONE },4000)
+        val card = stack(*listOfNotNull(content,extras).toTypedArray(),gap = 4).apply {
+            if (a.id == savedId) {
+                savedId = null
+                tag = "Saved alarm"
+                post { announceForAccessibility("Alarm saved") }
             }
-        } else null
-        val card = stack(*listOfNotNull(content,saved,extras).toTypedArray(),gap = 4).apply {
-            if (saved != null) tag = "Saved alarm"
             setPadding(dp(20),dp(14),dp(4),dp(if (extras == null) 16 else 6))
         }
         add(ui.group(card),10)

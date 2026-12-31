@@ -4,8 +4,8 @@ Android 9+ clock using [SmallThingz/ui](https://github.com/SmallThingz/ui). The 
 
 | Screen | Features |
 | --- | --- |
-| Alarms | Inline editing, swipe to invert days, ten-second delete undo, one-time skip and undo, sound, vibration, snooze from 1 to 60 minutes, missed alerts and lock screen controls |
-| World clock | Tap pins on the offline dotted map, trace routes and compare local times across dates |
+| Alarms | Inline editing, swipe to invert days, ten-second delete undo, one-time skip and undo, sound, vibration, directional snooze choices, missed alerts and lock screen controls |
+| World clock | Rotate the offline globe, tap pins, trace routes and compare local times across dates |
 | Timers | Duration wheel, presets, multiple named countdowns, pause, resume, add a minute, repeat and reset |
 | Stopwatch | Live dial, lap history, fastest and slowest splits, pause and share |
 | Widgets | Next alarm and world clocks |
@@ -14,11 +14,13 @@ Android 9+ clock using [SmallThingz/ui](https://github.com/SmallThingz/ui). The 
 
 Install [MyCal](https://github.com/ItsMeSamey/mycal) signed with the same certificate. Alarms shows up to three ongoing or upcoming events and their reminder offsets. Tap one to open it. MyCal sends reminders. Clock has no calendar write access or external account.
 
-The map uses public-domain Natural Earth land and IANA zone coordinates. See [credits](app/src/main/assets/map-credit.txt). Fixed offsets have no pin. Daylight shading is approximate.
+The globe uses public-domain Natural Earth land and IANA zone coordinates. See [credits](app/src/main/assets/map-credit.txt). Fixed offsets have no pin. Daylight shading is approximate.
+
+Solar position follows the UTC date and time using the NOAA approximation. The display uses a tilted orthographic projection. A cached texture updates on minute boundaries and when the view changes. During interaction the renderer uses a 176-pixel preview. AtlasTest rasterizes the coastline data offline into app/build/earth.z. Copy that file into app/src/main/assets after updating land.geojson.
 
 ## Build
 
-Use JDK 21, Android SDK Platform 37, Build Tools 37.0.0 and Python 3.
+Use JDK 21, Android SDK Platform 37, Build Tools 37.0.0 and Python 3 for the upstream SmallThingz UI asset verification step only.
 
 ```sh
 git clone --recurse-submodules https://github.com/ItsMeSamey/myclock.git
@@ -30,6 +32,8 @@ cd myclock
 Find APKs in `app/build/outputs/apk/`. The release build uses R8 and needs your signing key for distribution. Robolectric renders light, dark and compact previews in `app/build/screens/` when RenderTest runs.
 
 ## Alarm behavior
+
+- Tap Snooze for 15 minutes or swipe from its center. Up selects 45, right 30, left 10 and down 5. Release to confirm or drag back to cancel. Tap any number directly. Notification snooze uses 15 minutes. Alarm vibration is a global switch in Settings.
 
 - Tap the time or arrow to expand an alarm. Tap a day to toggle it. Swipe to flip each day crossed once, even when you double back. Clear all days for a one-time alarm. Save keeps an off alarm off.
 - Alarms fade from silent to the system alarm volume over 60 seconds, then ring for nine more minutes. Timers sound immediately. If both ring together, the wake alarm takes priority. The timer keeps its own deadline. If Android blocks the foreground service, the backup notification uses its channel sound without the fade.

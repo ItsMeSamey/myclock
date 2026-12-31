@@ -31,9 +31,9 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     }
     val alarms get() = records("alarms").map {
         Alarm(it.getString("id"), it.getInt("hour"), it.getInt("minute"), it.getInt("days"),
-            it.getString("label"), it.getBoolean("enabled"), it.getBoolean("vibrate"),
+            it.getString("label"), it.getBoolean("enabled"),
             it.optString("sound"), it.getLong("next"), it.optBoolean("snoozed"),
-            it.optInt("snoozeMinutes", 10), it.optString("skipDate"),
+            it.optString("skipDate"),
             it.optString("lastDate"), it.optLong("snoozeEnd"))
     }
     val timers get() = records("timers").map {
@@ -57,9 +57,9 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
             .putString("alarms", JSONArray(a.map {
                 JSONObject().put("id", it.id).put("hour", it.hour).put("minute", it.minute)
                     .put("days", it.days).put("label", it.label).put("enabled", it.enabled)
-                    .put("vibrate", it.vibrate).put("sound", it.sound)
+                    .put("sound", it.sound)
                     .put("next", it.next).put("snoozed", it.snoozed)
-                    .put("snoozeMinutes", it.snoozeMinutes).put("skipDate", it.skipDate)
+                    .put("skipDate", it.skipDate)
                     .put("lastDate", it.lastDate).put("snoozeEnd", it.snoozeEnd)
             }).toString())
             .putString("timers", JSONArray(t.map {
@@ -95,14 +95,13 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     // A draft can outlive a skip, a snooze or the firing of a one-shot alarm.
     private fun Alarm.edited(live: Alarm?, on: Boolean): Alarm {
         val now = wallTime()
-        val minutes = snoozeMinutes.coerceIn(1, 60)
         if (on && live?.enabled == true && live.hour == hour && live.minute == minute && live.days == days) {
-            val updated = live.copy(label = label, vibrate = vibrate, sound = sound, snoozeMinutes = minutes)
+            val updated = live.copy(label = label, sound = sound)
             // Leave pending deliveries to FIRE, including a snooze that just expired.
             if (live.snoozed || live.next <= now) return updated
             return updated.scheduled(now)
         }
-        return copy(enabled = on, skipDate = "", lastDate = "", snoozeMinutes = minutes).scheduled(now)
+        return copy(enabled = on, skipDate = "", lastDate = "").scheduled(now)
     }
 
     fun previewEdit(draft: Alarm): Alarm {
@@ -172,10 +171,10 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     fun dismiss(id: String) {
         if (id in ringing) reset(id)
     }
-    fun snooze(id: String) {
+    fun snooze(id: String, minutes: Int = DEFAULT_SNOOZE) {
         if (id !in ringing) return
         val now = wallTime()
-        write(alarms.map { if (it.id == id) it.snooze(now, elapsedRealtime()) else it },
+        write(alarms.map { if (it.id == id) it.snooze(now, elapsedRealtime(), minutes) else it },
             timers.map { if (it.id == id) it.runFor(RING_LIMIT, elapsedRealtime(), now) else it }, alerts - id)
     }
 

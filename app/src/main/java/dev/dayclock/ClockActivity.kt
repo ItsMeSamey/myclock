@@ -160,7 +160,7 @@ class ClockActivity : ComponentActivity() {
     fun tick(interval: Long = 1000, callback: () -> Unit) {
         val task = object : Runnable {
             override fun run() {
-                if (unsubscribe != null) handler.postDelayed(this, interval)
+                if (unsubscribe != null) handler.postDelayed(this, if (interval==60_000L) interval-System.currentTimeMillis()%interval else interval)
                 callback()
             }
         }
@@ -260,7 +260,6 @@ class ClockActivity : ComponentActivity() {
                 2 -> timers()
                 3 -> stopwatch()
             }
-            if (tab == 0 && editing == null) warnings()
             if (tab == 0) undoBar()?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),0,dp(16),dp(4)) }) }
             root.addView(navigation(tab) { root.post { switchTab(it) } },-1,-2)
             val offset = offsets[tab]

@@ -22,7 +22,7 @@ class WorldMapTest {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()
             a.themeMode = NativeThemeMode.DARK
-            val cities = "Europe/London,America/New_York,Asia/Tokyo,Asia/Kolkata|Mumbai,Australia/Sydney"
+            val cities = "Europe/London,America/New_York,Asia/Tokyo"
             val prefs = a.getSharedPreferences("world", 0)
             prefs.edit().putString("zones", cities).commit()
             a.switchTab(1)
@@ -39,16 +39,23 @@ class WorldMapTest {
             val map = a.body.findViewWithTag<WorldMap>("World map")
             assertTrue(map.width > 0)
             assertEquals("Europe/London", map.selected)
-            val scale = map.width / 386f
+            map.illuminate(java.time.ZonedDateTime.parse("2026-06-21T18:00Z"))
+            assertEquals(true, map.daylight("Europe/London"))
+            assertEquals(false, map.daylight("Asia/Tokyo"))
+            map.illuminate(java.time.ZonedDateTime.parse("2026-12-21T16:30Z"))
+            assertEquals(false, map.daylight("Europe/London"))
+            // New York as projected from London with the 23.44 degree camera roll.
+            val scale = map.height * .445f
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val e = MotionEvent.obtain(0, 10, action, 333 * scale, 65 * scale, 0)
+                val e = MotionEvent.obtain(0, 10, action, map.width * .5f - scale * .50f, map.height * .5f - scale * .67f, 0)
                 assertTrue(map.onTouchEvent(e))
                 e.recycle()
             }
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals("America/New_York", map.selected)
+            map.select("Asia/Tokyo")
             assertEquals("Asia/Tokyo", map.selected)
-            map.select("Asia/Kolkata|Mumbai")
-            assertTrue(map.contentDescription.contains("Mumbai"))
+            assertTrue(map.contentDescription.contains("Tokyo"))
             assertEquals(cities, prefs.getString("zones", null))
         }
     }

@@ -5,6 +5,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 
+internal const val DEFAULT_SNOOZE = 15
 internal const val RING_LIMIT = 10 * 60_000L
 private fun Long.localDay(zone: ZoneId) = Instant.ofEpochMilli(this).atZone(zone).toLocalDate()
 
@@ -12,9 +13,9 @@ data class Alarm(
     val id: String = UUID.randomUUID().toString(),
     val hour: Int = 7, val minute: Int = 0, val days: Int = 0,
     val label: String = "", val enabled: Boolean = true,
-    val vibrate: Boolean = true, val sound: String = "",
+    val sound: String = "",
     val next: Long = 0, val snoozed: Boolean = false,
-    val snoozeMinutes: Int = 10, val skipDate: String = "",
+    val skipDate: String = "",
     val lastDate: String = "", val snoozeEnd: Long = 0
 ) : java.io.Serializable {
     fun scheduled(now: Long, zone: ZoneId = ZoneId.systemDefault()): Alarm {
@@ -46,8 +47,9 @@ data class Alarm(
         return copy(skipDate = next.localDay(zone).toString()).scheduled(now, zone)
     }
 
-    fun snooze(now: Long, elapsed: Long): Alarm {
-        val delay = snoozeMinutes.coerceIn(1, 60) * 60_000L
+    fun snooze(now: Long, elapsed: Long, minutes: Int = DEFAULT_SNOOZE): Alarm {
+        require(minutes in 1..60)
+        val delay = minutes * 60_000L
         return copy(enabled = true, snoozed = true, next = now + delay, snoozeEnd = elapsed + delay)
     }
 

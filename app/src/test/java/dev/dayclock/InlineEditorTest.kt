@@ -19,6 +19,39 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[36],qualifiers="en-rUS-w390dp-h844dp-xhdpi")
 class InlineEditorTest {
+    @Test fun quietChannelLinksToItsSystemSettings() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
+            val a = c.get()
+            val nm = a.getSystemService(android.app.NotificationManager::class.java)!!
+            shadowOf(nm).setNotificationsEnabled(true)
+            nm.createNotificationChannel(android.app.NotificationChannel(RING_CHANNEL,"Alarms",android.app.NotificationManager.IMPORTANCE_LOW))
+            a.settings()
+            a.tap("Alarm channel")
+            val intent = shadowOf(a).nextStartedActivity
+            assertEquals(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS,intent.action)
+            assertEquals(RING_CHANNEL,intent.getStringExtra(Settings.EXTRA_CHANNEL_ID))
+        }
+    }
+    @Test fun mutedAlarmActionOnlyAppearsForEnabledAlarm() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
+            val a = c.get()
+            val audio = a.getSystemService(android.media.AudioManager::class.java)!!
+            audio.setStreamVolume(android.media.AudioManager.STREAM_ALARM,0,0)
+            fun fix() = a.body.findViewWithTag<View>("Alarm fix")
+            a.render()
+            assertNull(fix())
+            val alarm = Alarm()
+            a.store.save(alarm)
+            a.render()
+            assertNotNull(fix())
+            a.editAlarm(a.store.alarms.single())
+            assertNull(fix())
+            a.back()
+            a.store.delete(alarm.id)
+            a.render()
+            assertNull(fix())
+        }
+    }
     private fun ClockActivity.tap(tag: String) {
         val v = requireNotNull(window.decorView.findViewWithTag<View>(tag)) { tag }
         assertTrue("Tap $tag",v.performClick())
@@ -150,6 +183,25 @@ class InlineEditorTest {
             editor.findViewWithTag<EditText>("Hour").setText("00")
             a.tap("Save")
             assertEquals(0,a.store.alarms.single().hour)
+        }
+    }
+
+    @Test fun vibrationIsGlobalAndAvailableBeforeUnlock() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            assertTrue(activity.alarmVibration())
+            activity.tap("Alarm settings")
+            activity.tap("Alarm vibration")
+            assertFalse(activity.applicationContext.alarmVibration())
+            assertFalse(activity.createDeviceProtectedStorageContext()
+                .getSharedPreferences("alarm_settings", 0).getBoolean("vibrate", true))
+            activity.tap("Back")
+            activity.editAlarm()
+            assertNull(activity.expandedCard!!.findViewWithTag<View>("Alarm vibration"))
+            activity.closeEditor()
+            activity.tap("Alarm settings")
+            activity.tap("Alarm vibration")
+            assertTrue(activity.alarmVibration())
         }
     }
 }

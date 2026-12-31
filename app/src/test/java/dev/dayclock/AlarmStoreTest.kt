@@ -38,15 +38,15 @@ class AlarmStoreTest {
     }
 
     @Test fun previousDismissCannotClearNewAlert() {
-        val alarm = Alarm(snoozeMinutes = 3)
+        val alarm = Alarm()
         val store = openStore()
         store.save(alarm)
         now += 60000
         store.fire()
         val old = Intent(DISMISS, Uri.parse("clock://alert/$now/${alarm.id}")).putExtra("at", now)
-        store.snooze(alarm.id)
-        assertEquals(now + 180000, openStore().alarms.single().next)
-        now += 180000
+        store.snooze(alarm.id, 30)
+        assertEquals(now + 1800000, openStore().alarms.single().next)
+        now += 1800000
         openStore().fire()
         ClockReceiver().onReceive(app, old)
         assertEquals(listOf(alarm.id), store.ringing)
@@ -66,12 +66,12 @@ class AlarmStoreTest {
     }
 
     @Test fun rebootUsesWallTimeThenSnoozeTracksElapsedTime() {
-        val alarm = Alarm(snoozeMinutes = 5)
+        val alarm = Alarm()
         val store = openStore()
         store.save(alarm)
         now += 60000
         store.fire()
-        store.snooze(alarm.id)
+        store.snooze(alarm.id, 5)
         val deadline = now + 300000
         now += 60000
         android.provider.Settings.Global.putInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 100)
@@ -138,13 +138,13 @@ class AlarmStoreTest {
         val tomorrow = store.alarms.single()
         store.snooze(alarm.id)
         val snoozed = store.alarms.single()
-        val draft = alarm.copy(label = "Wake", snoozeMinutes = 3)
+        val draft = alarm.copy(label = "Wake")
         val preview = store.previewEdit(draft)
-        assertEquals(snoozed.copy(label = "Wake", snoozeMinutes = 3), preview)
+        assertEquals(snoozed.copy(label = "Wake"), preview)
         store.saveEdit(draft)
         assertEquals(preview, store.alarms.single())
         store.cancelSnooze(alarm.id)
-        assertEquals(tomorrow.copy(label = "Wake", snoozeMinutes = 3), store.alarms.single())
+        assertEquals(tomorrow.copy(label = "Wake"), store.alarms.single())
     }
 
     @Test fun changingTimeCancelsSnoozeAndAllowsSameDayAlarm() {

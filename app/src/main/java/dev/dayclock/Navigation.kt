@@ -22,11 +22,11 @@ fun ClockActivity.settings() = page("Alarm settings") {
     add(ui.themeSelector({ themeMode }) {
         themeMode = it
         body.post { render() }
-    })
+    }, 4)
     warnings(true)
-    add(ui.command("15 s sound test",true) {
+    add(ui.command("Test sound in 15 seconds",true) {
         store.start(15000,"Alarm test")
         back()
         switchTab(2)
-    })
+    }, 8)
 }

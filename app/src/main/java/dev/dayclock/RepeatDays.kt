@@ -45,7 +45,7 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View
         setRowOrientation(LinearLayout.HORIZONTAL)
         ui.appearance.groupSurfaces.settingsChoices.bindImmediately(this,ui.colors)
         chips.forEachIndexed { index, chip ->
-            addRow(chip,NativeGroupLayout.LayoutParams(0,dp(50),1f).apply { dividerStart = index > 0 })
+            addRow(chip,NativeGroupLayout.LayoutParams(0,dp(48),1f).apply { dividerStart = index > 0 })
         }
     }
     val slop = ViewConfiguration.get(this).scaledTouchSlop

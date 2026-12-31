@@ -1,27 +1,123 @@
 package dev.dayclock
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PathMeasure
+import android.graphics.*
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import androidx.core.graphics.ColorUtils
 import smallthingz.ui.components.NativeColorScheme
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import kotlin.math.*
 
-private data class Pin(val id: String, val x: Float, val y: Float)
+private const val DEG = PI / 180
+private const val W = 1440
+private const val H = W / 2
+private data class Vec(val x: Double, val y: Double, val z: Double) {
+    infix fun dot(v: Vec) = x*v.x + y*v.y + z*v.z
+    operator fun times(f: Double) = Vec(x*f, y*f, z*f)
+    operator fun plus(v: Vec) = Vec(x+v.x, y+v.y, z+v.z)
+}
+private fun point(lat: Double, lon: Double) = Vec(cos(lat)*sin(lon), sin(lat), cos(lat)*cos(lon))
+private data class Pin(val id: String, val lat: Double, val lon: Double) {
+    val position = point(lat, lon)
+}
+
+// Orthographic basis in Earth-fixed coordinates. Roll shows the axial tilt.
+private class Camera(latitude: Double, longitude: Double) {
+    val front = point(latitude, longitude)
+    private val east = point(0.0, longitude + PI/2)
+    private val north = point(latitude + PI/2, longitude)
+    private val tilt = 23.44 * DEG
+    val right = east * cos(tilt) + north * sin(tilt)
+    val up = north * cos(tilt) + east * -sin(tilt)
+}
+
 private class Atlas(context: Context) {
-    val land = context.assets.open("land.dots").use { it.readBytes() }
     val locations = context.assets.open("cities.tsv").bufferedReader().useLines { lines ->
         lines.associate {
             val (id, lat, lon) = it.split('\t')
-            id to Pin(id, 180f + lon.toFloat(), 90f - lat.toFloat())
+            id to Pin(id, lat.toDouble()*DEG, lon.toDouble()*DEG)
         }
+    }
+    val dots = context.assets.open("land.dots").use { stream ->
+        val bytes = stream.readBytes()
+        List(bytes.size / 2) { i -> point((88.5 - bytes[i*2+1]*3)*DEG, (bytes[i*2]*3 - 178.5)*DEG) }
+    }
+    val land = ByteArray(W*H).also { pixels ->
+        java.io.DataInputStream(java.util.zip.InflaterInputStream(context.assets.open("earth.z"))).use { it.readFully(pixels) }
+    }
+}
+
+// NOAA equation of time and declination, including seasonal axial inclination.
+private fun sun(now: ZonedDateTime): Vec {
+    val utc = now.withZoneSameInstant(ZoneOffset.UTC)
+    val minutes = utc.toLocalTime().toSecondOfDay()/60.0
+    val g = 2*PI/utc.toLocalDate().lengthOfYear() * (utc.dayOfYear-1 + minutes/1440 - .5)
+    val correction = 229.18*(.000075 + .001868*cos(g) - .032077*sin(g) - .014615*cos(2*g) - .040849*sin(2*g))
+    val declination = .006918 - .399912*cos(g) + .070257*sin(g) - .006758*cos(2*g) +
+        .000907*sin(2*g) - .002697*cos(3*g) + .00148*sin(3*g)
+    return point(declination, (180 - (minutes+correction)/4)*DEG)
+}
+
+private fun tone(hue: Float, saturation: Float, lightness: Float) =
+    ColorUtils.HSLToColor(floatArrayOf(hue,saturation,lightness))
+
+private class GlobeTexture(val size: Int) {
+    val bitmap = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+    private val pixels = IntArray(size*size)
+    private val ocean = ramp(tone(228f,.56f,.105f),tone(205f,.76f,.43f))
+    private val land = ramp(tone(211f,.42f,.24f),tone(161f,.43f,.69f))
+    private val air = tone(195f,.95f,.8f)
+    private fun ramp(night: Int, day: Int) = IntArray(512) { i ->
+        val h = (i-256)/256f
+        val t = ((h+.16f)/.25f).coerceIn(0f,1f)
+        val lit = t*t*(3-2*t)*(.54f+.46f*sqrt(max(0f,h)))
+        val base = ColorUtils.blendARGB(night,day,lit)
+        ColorUtils.blendARGB(base,tone(18f,.94f,.7f),.25f*max(0f,1-abs(h+.04f)*8))
+    }
+    // Invert the camera at each visible texel. No trigonometry in the inner loop.
+    private val lat = IntArray(8193) { (acos((it-4096)/4096.0)*H/PI).toInt().coerceAtMost(H-1)*W }
+    private val angle = IntArray(2049) { (atan(it/2048.0)*H/PI).roundToInt() }
+    private fun longitude(x: Double, z: Double): Int {
+        val a = abs(x)
+        val b = abs(z)
+        val theta = if (a>b) W/4-angle[(2048*b/a).toInt()] else angle[(2048*a/b).toInt()]
+        val offset = if (z<0) H-theta else theta
+        return (if (x<0) H-offset else H+offset).coerceAtMost(W-1)
+    }
+
+    fun render(camera: Camera, light: Vec, mask: ByteArray) {
+        val f = camera.front
+        val r = camera.right
+        val u = camera.up
+        for (j in 0 until size) {
+            val v = 1-(2*j+1.0)/size
+            for (i in 0 until size) {
+                val h = (2*i+1.0)/size-1
+                val d = 1-v*v-h*h
+                if (d<=0) continue
+                val depth = sqrt(d)
+                val x = r.x*h + u.x*v + f.x*depth
+                val y = r.y*h + u.y*v + f.y*depth
+                val z = r.z*h + u.z*v + f.z*depth
+                val coverage = mask[lat[(4096+4096*y).roundToInt()] + longitude(x,z)].toInt() and 255
+                val altitude = x*light.x + y*light.y + z*light.z
+                val shade = (256+256*altitude).toInt().coerceIn(0,511)
+                val base = when (coverage) {
+                    0 -> ocean[shade]
+                    255 -> land[shade]
+                    else -> ColorUtils.blendARGB(ocean[shade],land[shade],coverage/255f)
+                }
+                val rim = (1-depth).toFloat()
+                pixels[j*size+i] = ColorUtils.blendARGB(base,air,rim*rim*rim*.73f)
+            }
+        }
+        bitmap.setPixels(pixels,0,size,0,0,size,size)
     }
 }
 
@@ -31,152 +127,241 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private val pins = zones.distinct().mapNotNull { id ->
         geography.locations[id.substringAfter('|')]?.copy(id = id)
     }
+    private val byCity = pins.associateBy { it.id }
+    fun daylight(id: String) = byCity[id]?.let { (it.position dot light) > 0 }
+
     private var current = 0
+    private var arcs = buildArcs()
     val selected get() = pins.getOrNull(current)?.id
     var onSelect: (String) -> Unit = {}
-    private val primary = colors.primary
-    private val rim = colors.surfaceContainerHigh
-    private val accent = colors.tertiary
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-    private val shades = IntArray(9) {
-        ColorUtils.blendARGB(rim, if (it < 4) colors.outline else primary, .31f + it * .045f)
+    private val density = resources.displayMetrics.density
+    private val radius get() = min(width,height)*.445f
+    private val ink = colors.primary
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val route = Path()
+    private val dayDots=FloatArray(geography.dots.size*2)
+    private val nightDots=FloatArray(geography.dots.size*2)
+    private val selectedColor=tone(18f,.94f,.54f)
+    private val pinColor=tone(214f,.8f,.32f)
+    private val bounds = RectF()
+    private val glow = RadialGradient(0f,0f,1.12f,
+        intArrayOf(ink,ColorUtils.setAlphaComponent(ink,64),Color.TRANSPARENT),
+        floatArrayOf(0f,.88f,1f),Shader.TileMode.CLAMP)
+    private val still by lazy { GlobeTexture((radius*2).roundToInt().coerceIn(240,540)) }
+    private val preview by lazy { GlobeTexture(176) }
+    private var dirty = true
+    private var light = sun(ZonedDateTime.now())
+    private var longitude = pins.firstOrNull()?.lon ?: 0.0
+    private var latitude = (pins.firstOrNull()?.lat ?: .42)*.68
+    private var camera = Camera(latitude,longitude)
+    private var dragging = false
+    private val animator = ValueAnimator.ofFloat(0f,1f).apply {
+        duration = 720
+        addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) { refresh() }
+        })
     }
-    private val dots = Array(shades.size) { FloatArray(geography.land.size) }
-    private val counts = IntArray(shades.size)
-    private val routes = mutableListOf<PathMeasure>()
-    private val trace = Path()
-    private var progress = 1f
-    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 950
-        addUpdateListener { progress = it.animatedValue as Float; invalidate() }
-    }
-
     init {
         tag = "World map"
-        isFocusable = pins.size > 1
-        isClickable = pins.size > 1
-        routes()
+        isFocusable = pins.isNotEmpty()
+        isClickable = true
     }
 
-    // Approximate solar altitude from the season and UTC hour.
     fun illuminate(now: ZonedDateTime) {
-        val utc = now.withZoneSameInstant(ZoneOffset.UTC)
-        val declination = .409 * sin(2 * PI * (utc.dayOfYear - 81) / 365.25)
-        val noon = 180 - utc.toLocalTime().toSecondOfDay() / 240.0
-        counts.fill(0)
-        val land = geography.land
-        for (i in land.indices step 2) {
-            val x = land[i] * 3 + 1.5f
-            val y = land[i + 1] * 3 + 1.5f
-            val lat = (90 - y) * PI / 180
-            val altitude = sin(lat) * sin(declination) + cos(lat) * cos(declination) * cos((x - 180 - noon) * PI / 180)
-            val shade = (4 + altitude * 12).roundToInt().coerceIn(shades.indices)
-            dots[shade][counts[shade]++] = x
-            dots[shade][counts[shade]++] = y
-        }
+        light = sun(now)
+        refresh()
+    }
+
+    private fun refresh() {
+        dirty = true
         invalidate()
     }
 
-    private fun routes() {
-        routes.clear()
-        val start = pins.getOrNull(current) ?: return
-        pins.asSequence().filter { it != start }.take(5).forEach { end ->
-            val dx = (end.x - start.x + 540f) % 360f - 180f
-            val top = (min(start.y, end.y) - abs(dx) * .32f).coerceAtLeast(-6f)
-            val path = Path().apply {
-                moveTo(start.x, start.y)
-                quadTo(start.x + dx / 2, top, start.x + dx, end.y)
-            }
-            routes.add(PathMeasure(path, false))
-        }
+    private fun rotate(lat: Double, lon: Double) {
+        latitude = lat.coerceIn(-PI/2,PI/2)
+        longitude = lon
+        camera = Camera(latitude,longitude)
+        refresh()
     }
 
     fun select(id: String) {
         val index = pins.indexOfFirst { it.id == id }
-        if (index < 0 || index == current) return
-        current = index
-        routes()
-        onSelect(id)
-        if (ValueAnimator.areAnimatorsEnabled()) animator.start() else invalidate()
+        if (index<0) return
+        animator.cancel()
+        if (index != current) {
+            current = index
+            arcs = buildArcs()
+            onSelect(id)
+        }
+        val pin = pins[index]
+        val fromLat = latitude
+        val fromLon = longitude
+        val delta = Math.IEEEremainder(pin.lon-fromLon,2*PI)
+        if (!ValueAnimator.areAnimatorsEnabled()) return rotate(pin.lat*.68,pin.lon)
+        animator.removeAllUpdateListeners()
+        animator.addUpdateListener {
+            val f = it.animatedFraction
+            rotate(fromLat+(pin.lat*.68-fromLat)*f, fromLon+delta*f)
+        }
+        animator.start()
     }
 
-    private val scale get() = width / 386f
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
-        setMeasuredDimension(w, resolveSize((w * 183f / 386f).roundToInt(), heightSpec))
+        setMeasuredDimension(w,resolveSize(min(w,(density*260).roundToInt()),heightSpec))
     }
 
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var startLon = 0.0
+    private var startLat = 0.0
     private var tapped = -1
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isClickable) return false
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val x = event.x / scale - 13f
-            val y = event.y / scale - 11f
-            fun distance(i: Int) = hypot(pins[i].x - x, pins[i].y - y)
-            val closest = pins.indices.minBy { distance(it) }
-            if (distance(closest) > 24 * resources.displayMetrics.density / scale) return false
-            tapped = closest
+        val x = event.x-width/2f
+        val y = event.y-height/2f
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (hypot(x,y)>radius+12*density) return false
+                animator.cancel()
+                downX=x; downY=y
+                startLon=longitude; startLat=latitude
+                dragging=false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = x-downX
+                val dy = y-downY
+                if (!dragging && abs(dx)>slop && abs(dx)>abs(dy)) {
+                    dragging=true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (dragging) rotate(startLat+dy/radius,startLon-dx/radius*1.5)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    dragging=false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    refresh()
+                } else if (event.actionMasked==MotionEvent.ACTION_UP) {
+                    var distance = 24*density
+                    for ((i,pin) in pins.withIndex()) {
+                        val p = pin.position
+                        if ((p dot camera.front)<0) continue
+                        val d = hypot(x-radius*(p dot camera.right).toFloat(),y+radius*(p dot camera.up).toFloat())
+                        if (d<distance) { distance=d; tapped=i }
+                    }
+                    performClick()
+                }
+            }
         }
-        val handled = super.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_CANCEL) tapped = -1
-        return handled
+        return true
     }
 
     override fun performClick(): Boolean {
         super.performClick()
-        if (pins.isNotEmpty()) {
-            val index = if (tapped < 0 || tapped == current) (current + 1) % pins.size else tapped
-            select(pins[index].id)
-        }
+        if (pins.isNotEmpty()) select(pins[if (tapped<0) (current+1)%pins.size else tapped].id)
         tapped = -1
         return true
     }
 
     override fun onDetachedFromWindow() {
         animator.cancel()
-        progress = 1f
+        dragging=false
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.save()
-        canvas.scale(scale, scale)
-        canvas.translate(13f, 11f)
-        paint.strokeWidth = 2.15f
-        for (i in shades.indices) {
-            paint.color = shades[i]
-            if (counts[i] > 0) canvas.drawPoints(dots[i], 0, counts[i], paint)
+        val r = radius
+        if (r<=0) return
+        val texture = if (dragging || animator.isRunning) preview else still
+        if (dirty) {
+            texture.render(camera,light,geography.land)
+            dirty=false
         }
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.45f
-        paint.color = primary
-        paint.alpha = 192
-        trace.rewind()
-        for (route in routes) route.getSegment(0f, route.length * progress, trace, true)
         canvas.save()
-        canvas.clipRect(0f, -10f, 360f, 172f)
-        canvas.drawPath(trace, paint)
-        // Split trans-Pacific connections at the date line.
-        canvas.translate(360f, 0f)
-        canvas.drawPath(trace, paint)
-        canvas.translate(-720f, 0f)
-        canvas.drawPath(trace, paint)
-        canvas.restore()
-        paint.style = Paint.Style.FILL
-        for (i in pins.indices) if (i != current) marker(canvas, pins[i], 4f, accent)
-        pins.getOrNull(current)?.let {
-            paint.color = primary
-            paint.alpha = 48
-            canvas.drawCircle(it.x, it.y, 13f + 6f * sin(progress * PI).toFloat(), paint)
-            marker(canvas, it, 6f, primary)
+        canvas.translate(width/2f,height/2f)
+        canvas.scale(r,r)
+        brush.style=Paint.Style.FILL
+        brush.alpha=255
+        brush.shader=glow
+        canvas.drawCircle(0f,0f,1.12f,brush)
+        brush.shader=null
+        bounds.set(-1f,-1f,1f,1f)
+        canvas.drawBitmap(texture.bitmap,null,bounds,brush)
+        var day=0
+        var night=0
+        for (p in geography.dots) {
+            if ((p dot camera.front)<.15) continue
+            val x=(p dot camera.right).toFloat()
+            val y=-(p dot camera.up).toFloat()
+            if ((p dot light)>0) { dayDots[day++]=x; dayDots[day++]=y }
+            else { nightDots[night++]=x; nightDots[night++]=y }
+        }
+        brush.color=Color.WHITE
+        brush.strokeWidth=.009f
+        brush.strokeCap=Paint.Cap.ROUND
+        brush.alpha=74
+        canvas.drawPoints(dayDots,0,day,brush)
+        brush.alpha=48
+        canvas.drawPoints(nightDots,0,night,brush)
+        pins.getOrNull(current)?.let { active ->
+            routes(canvas)
+            for (pin in pins) if (pin!=active) marker(canvas,pin.position,false)
+            marker(canvas,active.position,true)
         }
         canvas.restore()
     }
 
-    private fun marker(canvas: Canvas, pin: Pin, radius: Float, color: Int) {
-        paint.color = rim
-        canvas.drawCircle(pin.x, pin.y, radius + 2f, paint)
-        paint.color = color
-        canvas.drawCircle(pin.x, pin.y, radius, paint)
+    // Great circles only change when the selected city changes.
+    private fun buildArcs(): List<Array<Vec>> = buildList {
+        val origin = pins.getOrNull(current)?.position ?: return@buildList
+        for (pin in pins) {
+            val target = pin.position
+            val angle = acos((origin dot target).coerceIn(-1.0,1.0))
+            if (angle<.025 || angle>PI-.001) continue
+            val scale = 1/sin(angle)
+            add(Array(49) { i ->
+                val f = i/48.0
+                val lift = (1+.095*sin(f*PI))*scale
+                origin*(lift*sin((1-f)*angle)) + target*(lift*sin(f*angle))
+            })
+            if (size==5) break
+        }
+    }
+
+    private fun routes(canvas: Canvas) {
+        route.rewind()
+        for (arc in arcs) {
+            var joined=false
+            for (p in arc) {
+                val x=(p dot camera.right).toFloat()
+                val y=-(p dot camera.up).toFloat()
+                if ((p dot camera.front)<0 && x*x+y*y<1) { joined=false; continue }
+                if (joined) route.lineTo(x,y) else route.moveTo(x,y)
+                joined=true
+            }
+        }
+        brush.style=Paint.Style.STROKE
+        brush.strokeWidth=.011f
+        brush.color=Color.WHITE
+        brush.alpha=194
+        canvas.drawPath(route,brush)
+        brush.style=Paint.Style.FILL
+    }
+
+    private fun marker(canvas: Canvas, p: Vec, active: Boolean) {
+        if ((p dot camera.front)<0) return
+        val x=(p dot camera.right).toFloat()
+        val y=-(p dot camera.up).toFloat()
+        if (active) {
+            brush.color=Color.WHITE
+            brush.alpha=62
+            canvas.drawCircle(x,y,.11f,brush)
+        }
+        brush.color=Color.WHITE
+        canvas.drawCircle(x,y,if(active) .065f else .043f,brush)
+        brush.color=if(active) selectedColor else pinColor
+        canvas.drawCircle(x,y,if(active) .043f else .026f,brush)
     }
 }

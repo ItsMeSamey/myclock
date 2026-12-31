@@ -66,7 +66,7 @@ fun ClockActivity.world() {
     add(ui.group(map))
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     add(list, 4)
-    val cards = zones.associateWith { id ->
+    val cards = zones.map { id ->
         val zone = ZoneId.of(id.zoneId())
         val clock = ui.text("", Role.HEADLINE_SMALL)
         lateinit var more: View
@@ -90,7 +90,7 @@ fun ClockActivity.world() {
         list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         fun update(local: ZonedDateTime) {
             val now = local.withZoneSameInstant(zone)
-            val glyph = if (now.hour in 6..17) Icon.LightMode else Icon.DarkMode
+            val glyph = if (map.daylight(id) ?: (now.hour in 6..17)) Icon.LightMode else Icon.DarkMode
             val active = id == map.selected
             val tint = if (active) ui.colors.primary else ui.colors.onSurfaceVariant
             val icon = MaterialRoundedIconDrawable(glyph, resources.displayMetrics.density, tint)
@@ -99,25 +99,18 @@ fun ClockActivity.world() {
             clock.setTextColor(if (active) ui.colors.primary else ui.colors.onSurface)
             if (active) map.contentDescription = "World map, ${id.city()}, ${time.format(now)}"
         }
-        card to ::update
+        ::update
     }
-    map.onSelect = { id ->
-        val selected = cards.getValue(id).first
-        list.removeView(selected)
-        list.addView(selected, 0)
+    map.onSelect = {
         val now = ZonedDateTime.now()
-        cards.values.forEach { it.second(now) }
+        cards.forEach { it(now) }
     }
-    var lastMinute: ZonedDateTime? = null
-    tick {
+    tick(60_000) {
         val local = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)
-        if (local != lastMinute) {
-            lastMinute = local
-            localTime.text = time.format(local)
-            localDate.setText(date.format(local))
-            map.illuminate(local)
-            cards.values.forEach { it.second(local) }
-        }
+        localTime.text = time.format(local)
+        localDate.setText(date.format(local))
+        map.illuminate(local)
+        cards.forEach { it(local) }
     }
 }
 

@@ -15,7 +15,6 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import smallthingz.ui.components.*
 import smallthingz.ui.icons.MaterialRoundedIcon as Icon
-import smallthingz.ui.text.NativeTypographyRole.*
 
 fun ClockActivity.undoBar(): View? {
     val alarm = deleted ?: return null
@@ -47,7 +46,7 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
     val hint = NativeText(this,ui.colors.settingsControls,NativeTextStyle(14f,weight=500),NativeTextRole.MUTED).apply {
         tag = "Time hint"
         gravity = Gravity.CENTER
-        setPadding(dp(8),0,dp(8),dp(if (compact) 8 else 14))
+        setPadding(dp(8),0,dp(8),dp(8))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     val size = if (full) 74f else if (resources.configuration.screenWidthDp < 360) 48f else 64f
@@ -140,15 +139,15 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
     val clock = LinearLayout(this).apply {
         gravity = Gravity.CENTER
         layoutDirection = View.LAYOUT_DIRECTION_LTR
-        setPadding(dp(12),dp(if (compact) 5 else 12),dp(16),dp(4))
-        val height = dp(if (compact) 88 else 102)
+        setPadding(dp(12),dp(6),dp(12),0)
+        val height = dp(if (compact) 88 else 96)
         addView(hour,LinearLayout.LayoutParams(0,height,1f))
         addView(NativeText(context,ui.colors.settingsControls,numbers).apply { text = ":"; setPadding(dp(4),0,dp(6),0) },-2,-2)
         addView(minute,LinearLayout.LayoutParams(0,height,1f))
         if (!full) {
             val options = listOf(NativeChoice("0","AM"),NativeChoice("1","PM"))
             val choice = NativeSegmentedChoice(context,ui.colors.settingsControls,
-                NativeChoiceStyle(radiusDp=0f,outlined=false,horizontalPaddingDp=0f,minHeightDp=if (compact) 42f else 48f),
+                NativeChoiceStyle(radiusDp=0f,outlined=false,horizontalPaddingDp=0f,minHeightDp=48f),
                 gapDp=0f,fixedColumns=1,maxColumns=1)
             choice.tag = "Period"
             leases.add(choice)
@@ -159,10 +158,9 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
     }
     tick(15000) { update() }
     val days = repeatDays(draft.days) { draft = draft.copy(days=it); update() }.apply {
-        setPadding(dp(12),dp(if (compact) 6 else 12),dp(12),dp(8))
+        setPadding(dp(8),dp(6),dp(8),dp(6))
     }
     val label = ui.appearance.joinedFields.createField(this,ui.colors,"Alarm name").apply {
-        setPadding(0,dp(5),0,0)
         editor.tag = "Name"
         editor.setSingleLine(true)
         editor.imeOptions = EditorInfo.IME_ACTION_DONE
@@ -190,19 +188,9 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
             .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,soundUri() ?: android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
         runCatching { picker.launch(intent) }.onFailure { startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
     }
-    val vibrate = ui.toggle("Vibrate",draft.vibrate) { draft=draft.copy(vibrate=it); editing=draft }
-    val snooze = choice("Snooze",draft.snoozeMinutes,1..60,{ "$it min" }) {
-        draft=draft.copy(snoozeMinutes=it)
-        editing=draft
-    }
-    val options = LinearLayout(this).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        addView(snooze,LinearLayout.LayoutParams(0,-2,.43f))
-        addView(vibrate,LinearLayout.LayoutParams(0,-2,.57f))
-    }
     val actions = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(8),dp(8),dp(12),dp(8))
+        setPadding(dp(6),dp(6),dp(10),dp(6))
         if (original != null) {
             val remove = ui.action(Icon.Delete,"Delete alarm") {
                 deleted = store.alarms.find { it.id == original.id }
@@ -217,9 +205,9 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
         addView(ui.command("Cancel") { closeEditor() }.apply { tag = "Cancel" },-2,dp(48))
         addView(save,dp(98),dp(48))
     }
-    val editor = joined(stack(clock,hint,gap=0),days,label,sound,options,actions)
+    val editor = joined(stack(clock,hint,gap=0),days,label,sound,actions)
     val wrap = ui.expansion(lifecycleScope,!animateEditor) { editor }
     expandedCard = wrap
-    add(wrap,10)
+    add(wrap,8)
     if (animateEditor) wrap.visible(true)
 }
