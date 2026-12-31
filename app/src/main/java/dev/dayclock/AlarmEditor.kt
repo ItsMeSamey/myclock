@@ -115,6 +115,7 @@ fun ClockActivity.addEditor(initial: Alarm) {
         gravity = Gravity.CENTER
         layoutDirection = View.LAYOUT_DIRECTION_LTR
         addView(ui.action(Icon.Delete,"Delete alarm",click=::deleteAlarm).apply {
+            bindStyle(ui.appearance.toolbars.action.copy(glyphDp=28f))
             accessibilityAction.tag = "Delete"
         },dp(48),dp(48))
         addView(timeColumn(true,full,draft.hour) {
@@ -124,12 +125,20 @@ fun ClockActivity.addEditor(initial: Alarm) {
         addView(timeColumn(false,full,draft.minute) { change(draft.copy(minute=it)) },LinearLayout.LayoutParams(0,-2,1f))
         if (!full) {
             val choice = NativeSegmentedChoice(context,ui.colors.settingsControls,
-                NativeChoiceStyle(horizontalPaddingDp=0f,outlined=false),fixedColumns=1,maxColumns=1)
+                NativeChoiceStyle(radiusDp=0f,horizontalPaddingDp=0f,verticalPaddingDp=2f,textSizeSp=13f,outlined=false),
+                gapDp=0f,fixedColumns=1,maxColumns=1,movingSelectionBackground=true)
             choice.tag = "Period"
             leases.add(choice)
             choice.bind(listOf(NativeChoice("0","AM"),NativeChoice("1","PM")),(draft.hour/12).toString())
             choice.onSelectionChange = { change(draft.copy(hour=draft.hour%12+it.toInt()*12)) }
-            addView(choice,dp(56),-2)
+            repeat(choice.childCount) { i ->
+                choice.getChildAt(i).apply { minimumHeight=dp(40); (this as NativeChip).minHeight=minimumHeight }
+            }
+            val shell=ui.appearance.groupSurfaces.settingsGroup.copy(cornerRadiusDp=10f,outlined=true)
+            addView(shell.create(context).apply {
+                shell.bindImmediately(this,ui.colors)
+                addRow(choice)
+            },LinearLayout.LayoutParams(dp(48),-2).apply { marginEnd=dp(8) })
         }
     }
     tick(60_000,::preview)

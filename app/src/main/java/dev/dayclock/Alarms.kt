@@ -46,11 +46,12 @@ fun dueDay(target: Long): String {
 internal fun ClockActivity.alarmHeader(content: View, expanded: Boolean, click: () -> Unit) = LinearLayout(this).apply {
     addView(content,LinearLayout.LayoutParams(0,-2,1f))
     val arrow = ui.action(MaterialRoundedIcon.ArrowDropDown,if (expanded) "Collapse alarm" else "Expand alarm",click=click)
+    arrow.bindStyle(ui.appearance.toolbars.action.copy(sizeDp=52f,glyphDp=42f))
     arrow.accessibilityAction.tag = if (expanded) "Done" else "Open dropdown"
     if (expanded) {
         arrow.rotation = 180f
     }
-    addView(arrow,LinearLayout.LayoutParams(dp(48),dp(48)).apply { topMargin=dp(24) })
+    addView(arrow,LinearLayout.LayoutParams(dp(52),dp(52)).apply { topMargin=dp(22); marginEnd=dp(4) })
 }
 
 fun ClockActivity.alarms() {
