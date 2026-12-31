@@ -34,6 +34,24 @@ class ClockTest {
         assertEquals(tomorrow, store.alarms.single().next)
     }
 
+    @Test fun editorRejectsInvalidMinutesAndRestoresDraft() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
+            val a = controller.get()
+            a.editAlarm()
+            val row = a.body.getChildAt(0) as android.widget.LinearLayout
+            val minutes = row.getChildAt(2) as android.widget.EditText
+            minutes.setText("66")
+            assertFalse(a.footer!!.isEnabled)
+            minutes.setText("43")
+            assertTrue(a.footer!!.isEnabled)
+            (a.body.getChildAt(2) as android.widget.EditText).setText("Flight")
+            controller.recreate()
+            assertEquals("Flight",controller.get().editing?.label)
+            assertEquals(43,controller.get().editing?.minute)
+            assertTrue(controller.get().store.alarms.isEmpty())
+        }
+    }
+
     @Test fun opensAllTabsAndAlarmEditor() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
             val activity = controller.get()

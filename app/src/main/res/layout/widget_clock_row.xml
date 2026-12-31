@@ -2,7 +2,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
-    android:paddingVertical="4dp">
+    android:paddingVertical="2dp">
     <TextView
         android:id="@+id/widget_city"
         android:layout_width="0dp"

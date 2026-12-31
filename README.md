@@ -1,14 +1,14 @@
 # MyClock
 
-Android 9+ clock built with [SmallThingz/ui](https://github.com/SmallThingz/ui). The pinned submodule supplies ScreenControls, typography, palettes, dropdowns, segmented controls, switches, rows and buttons. Home widgets use Android RemoteViews with the library palette.
+Android 9+ clock using [SmallThingz/ui](https://github.com/SmallThingz/ui). The pinned submodule supplies screen controls, navigation, typography, palettes, selectors, duration wheel, sliders, switches and buttons. Home widgets use Android RemoteViews and the library palette.
 
 | Screen | Features |
 | --- | --- |
-| Alarms | One-time, weekdays, daily or selected days. Label, sound, vibration, next alarm, 10-minute snooze and lock screen controls. |
-| Clocks | Local time, searchable time zones, day differences and offsets. |
-| Timers | Multiple named countdowns, presets, pause, resume and reset. |
-| Stopwatch | Laps, splits, pause and share. |
-| Widgets | Next alarm and world clocks. |
+| Alarms | Editable time, custom repeat days, one-time skip and undo, sound, vibration, snooze from 1 to 60 minutes, missed alerts and lock screen controls |
+| World clock | Search by city or time zone, pin favorites and compare local times across dates |
+| Timers | Duration wheel, presets, multiple named countdowns, pause, resume, add a minute, repeat and reset |
+| Stopwatch | Live dial, lap history, fastest and slowest splits, pause and share |
+| Widgets | Next alarm and world clocks |
 
 ## Build
 
@@ -18,18 +18,19 @@ Use JDK 21, Android SDK Platform 37, Build Tools 37.0.0 and Python 3.
 git clone --recurse-submodules https://github.com/ItsMeSamey/myclock.git
 cd myclock
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
+./gradlew :app:assembleRelease
 ```
 
-The debug APK is in `app/build/outputs/apk/debug/`.
+Find APKs in `app/build/outputs/apk/`. The release build uses R8 and needs your signing key for distribution. Robolectric renders light, dark and compact previews in `app/build/screens/` when RenderTest runs.
 
 ## Alarm behavior
 
-- Allow notifications, exact alarms and full-screen alerts when prompted. Check alarm volume and Do Not Disturb. Android can delay alarms if exact scheduling is disabled.
-- The app schedules the earliest deadline with AlarmManager and restores schedules after reboot. It keeps alarm and timer records in device-protected storage so alarms can ring before unlock.
-- Weekly alarms follow local time. A skipped hour moves forward by the gap. A repeated hour rings once. A missed alarm less than ten minutes late can still ring. Alerts stop after ten minutes.
+- Open the gear on Alarms to check notifications, exact scheduling, volume and lock screen permissions. Use the 15-second test with the screen locked. Android may delay alarms if exact scheduling is disabled.
+- The app schedules the earliest deadline with AlarmManager. It keeps alarm and timer records in device-protected storage so alarms can ring before unlock.
+- Repeats follow local time. A skipped hour moves forward by the gap. A repeated hour rings once. An alarm less than ten minutes late can still ring. Alerts stop after ten minutes.
 - Timers and the stopwatch use elapsed time. After a reboot they recover from saved wall time.
 - Android cancels alarms on force-stop. Reopen the app to restore them.
 
 ## Device checks
 
-Before relying on a build, test with the phone locked. Set an alarm two minutes ahead, snooze it, then dismiss it from the notification. Repeat across a reboot before unlocking. Check simultaneous timers, a time zone change, both widgets and denied permissions.
+Before relying on a build, set an alarm two minutes ahead, lock the phone, snooze, then dismiss from the notification. Repeat across a reboot before unlocking. Check simultaneous timers, Do Not Disturb, a time zone change, both widgets and denied permissions.

@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import android.view.View
 import smallthingz.ui.common.*
+import smallthingz.ui.components.*
 
 fun ClockActivity.choice(label: String, value: Int, range: IntRange, format: (Int) -> String = { "%02d".format(it) }, change: (Int) -> Unit): View {
     val group = leases.filterIsInstance<DropdownGroup>().firstOrNull() ?: DropdownGroup(
@@ -48,9 +49,9 @@ fun ClockActivity.warnings(review: Boolean = false) {
     when {
         rows.isEmpty() && review -> add(ui.text("Alarm settings are ready"))
         rows.isEmpty() -> return
-        review || rows.size == 1 -> add(ui.group(*rows.toTypedArray()))
-        else -> add(ui.group(ui.row("Check alarm settings", "${rows.size} issues may affect alerts") {
-            page("Alarm settings") { warnings(true) }
+        review -> add(ui.group(*rows.toTypedArray()))
+        else -> add(ui.group(ui.row("Review alarm settings", if (rows.size == 1) "One setting needs attention" else "${rows.size} settings need attention") {
+            settings()
         }))
     }
 }
@@ -58,3 +59,38 @@ fun ClockActivity.warnings(review: Boolean = false) {
 // The library's case-insensitive screen check treats button calls as Android constructors.
 fun ScreenControls.command(label: String, filled: Boolean = false, enabled: Boolean = true, click: () -> Unit) =
     (::button)(label, filled, enabled, click)
+
+fun ClockActivity.digits(value: String, size: Int, muted: Boolean = false) =
+    NativeText(this, ui.colors.pageControls, NativeTextStyle(sizeSp = size.toFloat(), weight = 500, letterSpacing = -.035f),
+        if (muted) NativeTextRole.MUTED else NativeTextRole.CONTENT).apply {
+        gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+        maxLines = 1
+        fontFeatureSettings = "tnum"
+        minimumHeight = dp((size * 1.22f).toInt())
+        setAutoSizeTextTypeUniformWithConfiguration(minOf(14,size), size, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        text = value
+    }
+
+fun ClockActivity.stack(vararg items: View, gap: Int = 6) = android.widget.LinearLayout(this).apply {
+    orientation = android.widget.LinearLayout.VERTICAL
+    items.forEachIndexed { index, v ->
+        addView(v, android.widget.LinearLayout.LayoutParams(-1,-2).apply { if (index > 0) topMargin = dp(gap) })
+    }
+}
+
+fun ClockActivity.panel(vararg children: View) = ui.group(stack(*children, gap = 10).apply {
+    setPadding(dp(18),dp(16),dp(18),dp(16))
+})
+
+fun ClockActivity.withEnd(main: View, end: View, width: Int = -2) = android.widget.LinearLayout(this).apply {
+    gravity = android.view.Gravity.CENTER_VERTICAL
+    addView(main, android.widget.LinearLayout.LayoutParams(0,-2,1f))
+    addView(end, android.widget.LinearLayout.LayoutParams(width,-2).apply { marginStart = dp(8) })
+}
+
+fun ClockActivity.tonal(label: String, click: () -> Unit) =
+    NativeMaterialButtonView(this,ui.appearance.buttons.tonal,ui.theme.textDensity,
+        ui.theme.sharedFontResolver,onClick = click).apply {
+        bind(label,true,ui.colors.buttonPalette)
+        leases.add(this)
+    }

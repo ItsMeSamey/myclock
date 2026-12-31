@@ -9,14 +9,14 @@ import android.os.SystemClock.elapsedRealtime
 import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.ZoneId
 
 private const val FIRE = "dev.dayclock.FIRE"
 internal const val SNOOZE = "dev.dayclock.SNOOZE"
 internal const val DISMISS = "dev.dayclock.DISMISS"
-internal const val RING_LIMIT = 10 * 60_000L
 private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
-// All commands run on the main thread. Each commit publishes one coherent snapshot.
+// All commands run on the main thread. Each edit publishes one coherent snapshot.
 class ClockStore(context: Context, private val wallTime: () -> Long = System::currentTimeMillis) {
     private val app = context.applicationContext
     private val prefs = app.createDeviceProtectedStorageContext().getSharedPreferences("clock", 0)
@@ -31,7 +31,9 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     val alarms get() = records("alarms").map {
         Alarm(it.getString("id"), it.getInt("hour"), it.getInt("minute"), it.getInt("days"),
             it.getString("label"), it.getBoolean("enabled"), it.getBoolean("vibrate"),
-            it.optString("sound"), it.getLong("next"), it.optBoolean("snoozed"))
+            it.optString("sound"), it.getLong("next"), it.optBoolean("snoozed"),
+            it.optInt("snoozeMinutes", 10), it.optString("skipDate"),
+            it.optString("lastDate"), it.optLong("snoozeEnd"))
     }
     val timers get() = records("timers").map {
         Countdown(it.getString("id"), it.getLong("duration"), it.getString("label"),
@@ -49,9 +51,6 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     }
 
     private fun write(a: List<Alarm>, t: List<Countdown>, r: Map<String, Long>, firing: Boolean = false) {
-        for (id in alerts.keys - r.keys) {
-            app.getSystemService(NotificationManager::class.java)!!.cancel(id, ALERT)
-        }
         val cleared = alerts.keys - r.keys
         prefs.edit()
             .putString("alarms", JSONArray(a.map {
@@ -59,13 +58,17 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
                     .put("days", it.days).put("label", it.label).put("enabled", it.enabled)
                     .put("vibrate", it.vibrate).put("sound", it.sound)
                     .put("next", it.next).put("snoozed", it.snoozed)
+                    .put("snoozeMinutes", it.snoozeMinutes).put("skipDate", it.skipDate)
+                    .put("lastDate", it.lastDate).put("snoozeEnd", it.snoozeEnd)
             }).toString())
             .putString("timers", JSONArray(t.map {
                 JSONObject().put("id", it.id).put("duration", it.duration).put("label", it.label)
                     .put("end", it.end).put("left", it.left).put("wallEnd", it.wallEnd)
             }).toString())
             .putString("alerts", JSONArray(r.map { JSONObject().put("id", it.key).put("at", it.value) }).toString())
-            .putInt("boot", boot).putLong("revision", prefs.getLong("revision", 0) + 1).commit()
+            .putString("zone", ZoneId.systemDefault().id)
+            .putInt("boot", boot).putLong("revision", prefs.getLong("revision", 0) + 1).apply()
+        if (firing && r.isNotEmpty()) app.startRinging(this)
         arm(firing)
         cleared.forEach { app.getSystemService(NotificationManager::class.java)!!.cancel(it, ALERT) }
         runCatching { AlarmWidget.refresh(app) }
@@ -89,10 +92,31 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     }
 
     fun save(alarm: Alarm) {
-        val updated = alarm.scheduled(wallTime())
         val list = alarms
+        val old = list.find { it.id == alarm.id && it.enabled &&
+            it.hour == alarm.hour && it.minute == alarm.minute && it.days == alarm.days }
+        val updated = alarm.copy(skipDate = old?.skipDate.orEmpty(),
+            lastDate = old?.lastDate.orEmpty(),
+            snoozeMinutes = alarm.snoozeMinutes.coerceIn(1, 60)).scheduled(wallTime())
         write(if (list.any { it.id == alarm.id }) list.map { if (it.id == alarm.id) updated else it }
             else list + updated, timers, alerts - alarm.id)
+    }
+
+    fun skip(id: String) = changeSkip(id, true)
+    fun undoSkip(id: String) = changeSkip(id, false)
+
+    private fun changeSkip(id: String, skip: Boolean) {
+        val now = wallTime()
+        val list = alarms
+        val updated = list.map {
+            when {
+                it.id != id || it.snoozed || id in ringing -> it
+                skip -> it.skipping(now)
+                it.skipDate.isNotEmpty() -> it.copy(skipDate = "").scheduled(now)
+                else -> it
+            }
+        }
+        if (updated != list) write(updated, timers, alerts)
     }
 
     fun start(duration: Long, label: String = "") {
@@ -104,6 +128,7 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     private fun edit(id: String, change: (Countdown) -> Countdown) =
         write(alarms, timers.map { if (it.id == id) change(it) else it }, alerts - id)
 
+    fun extend(id: String) = edit(id) { it.extended() }
     fun pause(id: String) = edit(id) { it.copy(left = it.remaining(), end = 0, wallEnd = 0) }
     fun resume(id: String) = edit(id) {
         if (it.running) it else it.runFor(if (it.left > 0) it.left else it.duration, elapsedRealtime(), wallTime())
@@ -117,7 +142,7 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     fun snooze(id: String) {
         if (id !in ringing) return
         val now = wallTime()
-        write(alarms.map { if (it.id == id) it.copy(enabled = true, snoozed = true, next = now + RING_LIMIT) else it },
+        write(alarms.map { if (it.id == id) it.snooze(now, elapsedRealtime()) else it },
             timers.map { if (it.id == id) it.runFor(RING_LIMIT, elapsedRealtime(), now) else it }, alerts - id)
     }
 
@@ -125,41 +150,58 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
         val now = wallTime()
         val elapsed = elapsedRealtime()
         val reboot = prefs.getInt("boot", boot) != boot
+        val zoneChanged = prefs.getString("zone", null)?.let { it != ZoneId.systemDefault().id } == true
         val a = alarms.map {
-            if (it.enabled && !it.snoozed && (timeChanged || it.next == 0L)) it.scheduled(now) else it
+            when {
+                !it.enabled -> it
+                it.snoozed && (reboot || it.snoozeEnd == 0L) -> it.copy(snoozeEnd = elapsed + it.next - now)
+                it.snoozed -> if (timeChanged) it.copy(next = now + it.snoozeEnd - elapsed) else it
+                zoneChanged || it.next == 0L -> it.scheduled(now)
+                it.next <= now -> it // Preserve overdue deadlines until FIRE can report them.
+                timeChanged || it.skipDate.isNotEmpty() -> it.scheduled(now)
+                else -> it
+            }
         }
         val t = timers.map { if (timeChanged || reboot) it.restored(reboot, elapsed, now) else it }
         val r = alerts.filterValues { now - it in 0 until RING_LIMIT }
-        if (reboot || a != alarms || t != timers || r != alerts) write(a, t, r) else arm()
+        val missed = alerts - r.keys
+        if (reboot || zoneChanged || a != alarms || t != timers || missed.isNotEmpty()) write(a, t, r) else arm()
+        missed.forEach { (id, at) -> notifyMissed(id, at) }
+    }
+
+    private fun notifyMissed(id: String, at: Long) {
+        val alarm = alarms.find { it.id == id }
+        val timer = timers.find { it.id == id }
+        app.missedNotification(id, at, alarm?.label ?: timer?.label.orEmpty(), alarm == null)
+    }
+
+    internal fun timeout(id: String, at: Long) {
+        if (alerts[id] != at) return
+        dismiss(id)
+        notifyMissed(id, at)
     }
 
     internal fun fire() {
         val now = wallTime()
         val elapsed = elapsedRealtime()
-        val r = alerts.toMutableMap()
+        val r = alerts.filterValues { now - it in 0 until RING_LIMIT }.toMutableMap()
+        val missed = (alerts - r.keys).toMutableMap()
         val a = alarms.map {
             if (it.enabled && it.next <= now) {
-                if (now - it.next < RING_LIMIT) r[it.id] = now
+                if (it.due(now) != null) r[it.id] = now else missed[it.id] = it.next
                 it.fired(now)
             } else it
         }
         val t = timers.map {
             if (it.running && it.end <= elapsed) {
-                r[it.id] = now
+                if (now - it.wallEnd < RING_LIMIT) r[it.id] = now else missed[it.id] = it.wallEnd
                 it.copy(end = 0, wallEnd = 0, left = 0)
             } else it
         }
-        write(a, t, r, firing = true)
-        if (r.isEmpty()) return
-        try {
-            app.startForegroundService(Intent(app, RingService::class.java))
-        } catch (_: IllegalStateException) {
-            // An inexact wakeup may lack permission to start a background service.
-            val manager = app.getSystemService(NotificationManager::class.java)!!
-            if (manager.areNotificationsEnabled()) for (id in r.keys) {
-                manager.notify(id, ALERT, app.ringNotification(this, id, fallback = true))
-            }
-        }
+        if (a != alarms || t != timers || r != alerts || (r.isNotEmpty() && !RingService.active))
+            write(a, t, r, firing = true)
+        else arm()
+        missed.forEach { (id, at) -> notifyMissed(id, at) }
     }
 }
 
@@ -168,8 +210,11 @@ class ClockReceiver : BroadcastReceiver() {
         val store = ClockStore(context)
         when (intent.action) {
             FIRE -> store.fire()
-            SNOOZE -> intent.data?.schemeSpecificPart?.let(store::snooze)
-            DISMISS -> intent.data?.schemeSpecificPart?.let(store::dismiss)
+            SNOOZE, DISMISS -> {
+                val id = intent.data?.lastPathSegment ?: return
+                if (store.alerts[id] != intent.getLongExtra("at", -1)) return
+                if (intent.action == SNOOZE) store.snooze(id) else store.dismiss(id)
+            }
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> store.reconcile(true)
             else -> store.reconcile()
         }

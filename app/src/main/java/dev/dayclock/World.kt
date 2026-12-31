@@ -6,21 +6,29 @@ import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
-import smallthingz.ui.icons.MaterialRoundedIcon
-import smallthingz.ui.text.NativeTypographyRole
+import smallthingz.ui.icons.MaterialRoundedIcon as Icon
+import smallthingz.ui.icons.MaterialRoundedIconDrawable
+import smallthingz.ui.components.NativeMenuAction
+import smallthingz.ui.components.NativeSlider
+import androidx.lifecycle.lifecycleScope
+import android.widget.ImageView
+import android.widget.SeekBar
+import android.view.View
+import smallthingz.ui.text.NativeTypographyRole as Role
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
-internal fun String.city() = substringAfterLast('/').replace('_', ' ')
+internal fun String.zoneId() = substringBefore('|')
+internal fun String.city() = substringAfterLast('|').substringAfterLast('/').replace('_', ' ')
 
 private fun Context.worldPrefs() = getSharedPreferences("world", Context.MODE_PRIVATE)
 
 internal fun Context.worldZones(): List<String> {
     val available = ZoneId.getAvailableZoneIds()
-    return worldPrefs().getString("zones", null)?.split(',')?.filter { it in available }
+    return worldPrefs().getString("zones", null)?.split(',')?.filter { it.zoneId() in available }
         ?: listOf("Europe/London", "Asia/Tokyo").filter { it != ZoneId.systemDefault().id }
 }
 
@@ -45,63 +53,147 @@ private fun ZonedDateTime.difference(local: ZonedDateTime): String {
     return "$day · $duration " + if (minutes > 0) "ahead" else "behind"
 }
 
+private fun Context.clockFormat() =
+    DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a")
+
 fun ClockActivity.world() {
     val zones = worldZones()
-    val time = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a")
-    val date = DateTimeFormatter.ofPattern("EEEE, MMM d")
-    val localTime = ui.text("", NativeTypographyRole.DISPLAY_LARGE)
-    val localDate = ui.text("", muted = true)
-    add(localTime)
+    val time = clockFormat()
+    val date = DateTimeFormatter.ofPattern("EEEE, MMMM d")
+    val localTime = digits("", 74)
+    val localDate = ui.text("", Role.TITLE_MEDIUM, muted = true)
+    add(localTime, 0)
     add(localDate, 0)
-    add(ui.command("Add city", filled = true) { page("Add city") { chooseZone(zones) } }, 24)
-    val rows = zones.map { id ->
-        val label = ui.text("", NativeTypographyRole.HEADLINE_SMALL)
-        val controls = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(label)
-            addView(ui.action(MaterialRoundedIcon.Close, "Remove ${id.city()}") {
-                saveZones(zones - id)
-                render()
-            })
+    if (zones.isEmpty()) add(ui.command("Add city", filled = true) { addCity() }, 24)
+    else add(ui.command("Compare times", filled = true) { page("Compare times") { compare(zones) } }, 20)
+    val cards = zones.map { id ->
+        val zone = ZoneId.of(id.zoneId())
+        val clock = digits("", 40)
+        val detail = ui.text("", Role.BODY_MEDIUM, singleLine = false, muted = true)
+        val icon = ImageView(this)
+        lateinit var more: View
+        more = ui.action(Icon.MoreVert, "Options for ${id.city()}") {
+            ui.menu(more, lifecycleScope,
+                NativeMenuAction("Move to top", Icon.Forward, enabled = id != zones.first()) {
+                    saveZones(listOf(id) + (zones - id))
+                    render()
+                },
+                NativeMenuAction("Remove city", Icon.Delete) {
+                    saveZones(zones - id)
+                    render()
+                })
         }
-        val row = ui.row(id.city(), accessory = controls)
-        row.detailView.maxLines = 2
-        Triple(ZoneId.of(id), row, label)
+        val title = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(icon, dp(23), dp(23))
+            addView(ui.text(id.city(), Role.TITLE_LARGE), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+            addView(more, dp(48), dp(48))
+        }
+        add(panel(title, clock, detail))
+        fun update(local: ZonedDateTime) {
+            val now = local.withZoneSameInstant(zone)
+            val day = now.hour in 6..17
+            val glyph = if (day) Icon.LightMode else Icon.DarkMode
+            icon.setImageDrawable(MaterialRoundedIconDrawable(glyph, resources.displayMetrics.density, ui.colors.primary))
+            icon.contentDescription = if (day) "Day" else "Night"
+            clock.text = time.format(now)
+            detail.setText(now.difference(local))
+        }
+        ::update
     }
-    if (rows.isNotEmpty()) add(ui.group(*rows.map { it.second }.toTypedArray()))
+    if (zones.size > 1) add(ui.text("The widget shows the first two cities.", Role.BODY_SMALL, muted = true))
     var lastMinute: ZonedDateTime? = null
     tick {
-        val local = ZonedDateTime.now()
-        val minute = local.truncatedTo(ChronoUnit.MINUTES)
-        if (minute != lastMinute) {
-            lastMinute = minute
-            localTime.setText(time.format(local))
+        val local = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)
+        if (local != lastMinute) {
+            lastMinute = local
+            localTime.text = time.format(local)
             localDate.setText("Local time · ${date.format(local)}")
-            rows.forEach { (zone, row, label) ->
-                val now = local.withZoneSameInstant(zone)
-                row.bind(zone.id.city(), now.difference(local))
-                label.setText(time.format(now))
-            }
+            cards.forEach { it(local) }
         }
     }
 }
 
-private fun ClockActivity.chooseZone(saved: List<String>) {
+private fun ClockActivity.compare(zones: List<String>) {
+    val time = clockFormat()
+    val date = DateTimeFormatter.ofPattern("EEE, MMM d")
+    val now = ZonedDateTime.now()
+    var day = now.toLocalDate()
+    val localTime = digits("", 52)
+    val localDate = ui.text("", Role.TITLE_MEDIUM, muted = true)
+    val rows = zones.map { ZoneId.of(it.zoneId()) to ui.row(it.city()) }
+    val slider = NativeSlider(this, ui.colors.pageControls).apply {
+        contentDescription = "Local time in 15 minute steps"
+        max = 95
+        progress = now.toLocalTime().toSecondOfDay() / 900
+    }
+    fun show() {
+        val local = day.atTime(slider.progress / 4, slider.progress % 4 * 15).atZone(ZoneId.systemDefault())
+        localTime.text = time.format(local)
+        localDate.setText("Local time · ${date.format(local)}")
+        rows.forEachIndexed { i, (zone, row) ->
+            val there = local.withZoneSameInstant(zone)
+            row.bind(zones[i].city(), date.format(there), value = time.format(there))
+        }
+    }
+    slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) = show()
+        override fun onStartTrackingTouch(bar: SeekBar) {}
+        override fun onStopTrackingTouch(bar: SeekBar) {}
+    })
+    add(panel(localDate, localTime, slider, line(
+        ui.command("Prev day") { day = day.minusDays(1); show() },
+        ui.command("Today") { day = java.time.LocalDate.now(); show() },
+        ui.command("Next day") { day = day.plusDays(1); show() }
+    )))
+    add(ui.group(*rows.map { it.second }.toTypedArray()))
+    show()
+}
+
+// Optional suffix preserves the chosen name when cities share an IANA zone.
+private val popular = linkedMapOf(
+    "America/New_York" to "NYC USA Eastern", "Europe/London" to "UK England",
+    "Asia/Tokyo" to "Japan", "America/Los_Angeles" to "LA USA California Pacific",
+    "Europe/Paris" to "France", "Asia/Dubai" to "UAE", "Asia/Singapore" to "",
+    "Asia/Kolkata|New Delhi" to "India", "Australia/Sydney" to "Australia",
+    "Europe/Berlin" to "Germany", "America/Chicago" to "USA Central",
+    "Asia/Shanghai|Beijing" to "China", "Asia/Hong_Kong" to "China",
+    "America/Toronto" to "Canada", "America/Los_Angeles|San Francisco" to "SF USA California",
+    "Asia/Kolkata|Mumbai" to "India Bombay", "Asia/Kolkata|Bengaluru" to "India Bangalore",
+    "America/Los_Angeles|Seattle" to "USA Washington", "America/New_York|Boston" to "USA",
+    "America/New_York|Washington DC" to "USA", "America/New_York|Miami" to "USA Florida",
+    "America/Chicago|Dallas" to "USA Texas", "Asia/Seoul" to "South Korea",
+    "Europe/Madrid" to "Spain", "Europe/Rome" to "Italy", "Europe/Amsterdam" to "Netherlands",
+    "America/Sao_Paulo" to "Brazil", "Africa/Johannesburg" to "South Africa", "UTC" to "GMT"
+)
+
+private val separators = Regex("[^\\p{L}\\d]")
+private fun String.searchKey() = java.text.Normalizer.normalize(lowercase(), java.text.Normalizer.Form.NFD)
+    .replace(separators, "")
+
+fun ClockActivity.addCity() = page("Add city") {
+    val saved = worldZones()
+    val available = ZoneId.getAvailableZoneIds()
+    val index = (popular.keys + available.sortedBy { it.city() } - saved)
+        .filter { it.zoneId() in available }
+        .associateWith { "${it.city()} $it ${popular[it].orEmpty()}".searchKey() }
+    val time = clockFormat()
     val field = ui.searchField("Search city or time zone", "", suggestions = false)
     add(ui.clearableSearch(field) { back() })
     val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     add(results)
-    val ids = (ZoneId.getAvailableZoneIds() - saved).sortedBy { it.city() }
     val now = ZonedDateTime.now()
     fun search(query: String) {
         results.removeAllViews()
-        val matches = ids.filter { it.replace('_', ' ').contains(query.trim(), ignoreCase = true) }
+        val key = query.searchKey()
+        val matches = index.filterValues { key in it }.keys.sortedBy { !index.getValue(it).startsWith(key) }
         if (matches.isEmpty()) results.addView(ui.text("No matching cities available", muted = true))
         fun show(start: Int) {
             val chunk = matches.drop(start).take(24)
             results.addView(ui.group(*chunk.map { id ->
-                val offset = now.withZoneSameInstant(ZoneId.of(id)).offset.id.removeSuffix("Z")
-                ui.row(id.city(), "UTC$offset · $id") {
+                val there = now.withZoneSameInstant(ZoneId.of(id.zoneId()))
+                val offset = there.offset.id.removeSuffix("Z")
+                ui.row(id.city(), "UTC$offset · ${id.zoneId()}", ui.text(time.format(there))) {
                     getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
                     saveZones(saved + id)
                     back()

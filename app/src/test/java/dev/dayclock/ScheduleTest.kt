@@ -45,4 +45,56 @@ class ScheduleTest {
         assertEquals(50000L, restored.remaining(11000))
         assertEquals(950000L, restored.wallEnd)
     }
+
+    @Test fun newAlarmCanUseSecondFold() {
+        val alarm = Alarm(hour = 1, minute = 30).scheduled(at("2026-11-01T05:45:00Z"), ny)
+        assertEquals(at("2026-11-01T06:30:00Z"), alarm.next)
+    }
+
+    @Test fun skipOneWeekAndUndoInAnotherZone() {
+        val now = at("2026-03-02T13:00:00Z")
+        val skipped = Alarm(days = 1).scheduled(now, utc).skipping(now, utc)
+        assertEquals("2026-03-09", skipped.skipDate)
+        assertEquals(at("2026-03-16T07:00:00Z"), skipped.next)
+        assertEquals(at("2026-03-16T11:00:00Z"), skipped.scheduled(now, ny).next)
+        assertEquals(at("2026-03-09T11:00:00Z"), skipped.copy(skipDate = "").scheduled(now, ny).next)
+        assertEquals("", skipped.scheduled(at("2026-03-09T12:00:00Z"), ny).skipDate)
+    }
+
+    @Test fun onlyActiveRepeatingAlarmsCanSkip() {
+        val now = at("2026-03-02T06:00:00Z")
+        val once = Alarm().scheduled(now, utc)
+        assertEquals(once, once.skipping(now, utc))
+        val disabled = Alarm(days = 31, enabled = false)
+        assertEquals(disabled, disabled.skipping(now, utc))
+        val snoozed = Alarm(days = 31).snooze(now, 100)
+        assertEquals(snoozed, snoozed.skipping(now, utc))
+    }
+
+    @Test fun downtimeDoesNotLoseTodayOrRingStaleAlarm() {
+        val alarm = Alarm(days = 127).scheduled(at("2026-03-02T06:00:00Z"), utc)
+        val now = at("2026-03-05T06:00:00Z")
+        val today = at("2026-03-05T07:00:00Z")
+        assertNull(alarm.due(now, utc))
+        assertEquals(today, alarm.fired(now, utc).next)
+        assertEquals(today, alarm.due(today + 2000, utc))
+        assertNull(alarm.due(today + RING_LIMIT, utc))
+    }
+
+    @Test fun snoozeOverMidnightPreservesNextOccurrence() {
+        val now = at("2026-03-02T23:59:00Z")
+        val alarm = Alarm(hour = 23, minute = 59, days = 127, snoozeMinutes = 5).fired(now, utc)
+        val snoozed = alarm.snooze(now, 2000)
+        assertEquals(now + 300000, snoozed.next)
+        assertEquals(302000L, snoozed.snoozeEnd)
+        assertEquals(alarm.next, snoozed.fired(snoozed.next, utc).next)
+    }
+
+    @Test fun extensionSurvivesRebootAndKeepsOriginalDuration() {
+        val timer = Countdown(duration = 60000)
+        assertEquals(120000L, timer.extended().remaining(0))
+        val running = timer.runFor(60000, 1000, 200000).extended()
+        assertEquals(90000L, running.restored(true, 5000, 230000).remaining(5000))
+        assertEquals(60000L, running.duration)
+    }
 }

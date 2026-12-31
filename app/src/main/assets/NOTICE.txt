@@ -1,0 +1,5 @@
+Material Icons Round by Google, licensed under Apache 2.0.
+https://github.com/google/material-design-icons
+Alarm, public, hourglass_empty and timer converted to Android vector drawables.
+SmallThingz UI and its included AndroidX adaptations are licensed under Apache 2.0.
+https://github.com/SmallThingz/ui

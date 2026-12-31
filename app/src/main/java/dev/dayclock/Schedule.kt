@@ -5,29 +5,65 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 
+internal const val RING_LIMIT = 10 * 60_000L
+private fun Long.localDay(zone: ZoneId) = Instant.ofEpochMilli(this).atZone(zone).toLocalDate()
+
 data class Alarm(
     val id: String = UUID.randomUUID().toString(),
     val hour: Int = 7, val minute: Int = 0, val days: Int = 0,
     val label: String = "", val enabled: Boolean = true,
     val vibrate: Boolean = true, val sound: String = "",
-    val next: Long = 0, val snoozed: Boolean = false
-) {
+    val next: Long = 0, val snoozed: Boolean = false,
+    val snoozeMinutes: Int = 10, val skipDate: String = "",
+    val lastDate: String = "", val snoozeEnd: Long = 0
+) : java.io.Serializable {
     fun scheduled(now: Long, zone: ZoneId = ZoneId.systemDefault()): Alarm {
-        if (!enabled) return copy(next = 0, snoozed = false)
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        if (!enabled) return copy(next = 0, snoozed = false, skipDate = "", snoozeEnd = 0)
+        val today = now.localDay(zone)
         val time = LocalTime.of(hour, minute)
-        for (offset in 0L..7L) {
+        var skip = skipDate.takeIf { days != 0 && it >= today.toString() }.orEmpty()
+        // A weekly alarm can skip the next week.
+        for (offset in 0L..14L) {
             val date = today.plusDays(offset)
             if (days != 0 && days and (1 shl (date.dayOfWeek.value - 1)) == 0) continue
-            // Shift gaps forward and use the first occurrence of an overlapping hour.
-            val target = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
-            if (target > now) return copy(next = target, snoozed = false)
+            if (date.toString() == lastDate) continue
+            val first = date.atTime(time).atZone(zone)
+            // A new alarm can use the second DST fold. Existing ones ring only once.
+            val early = first.toInstant().toEpochMilli()
+            val target = if (early > now) early else first.withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+            if (date.toString() == skip) {
+                if (target <= now) skip = ""
+                continue
+            }
+            if (target <= now) continue
+            return copy(next = target, snoozed = false, skipDate = skip, snoozeEnd = 0)
         }
         error("Invalid weekday mask: $days")
     }
 
-    fun fired(now: Long, zone: ZoneId = ZoneId.systemDefault()) =
-        copy(enabled = days != 0).scheduled(now, zone)
+    fun skipping(now: Long, zone: ZoneId = ZoneId.systemDefault()): Alarm {
+        if (days == 0 || !enabled || snoozed || skipDate.isNotEmpty() || next <= now) return this
+        return copy(skipDate = next.localDay(zone).toString()).scheduled(now, zone)
+    }
+
+    fun snooze(now: Long, elapsed: Long): Alarm {
+        val delay = snoozeMinutes.coerceIn(1, 60) * 60_000L
+        return copy(enabled = true, snoozed = true, next = now + delay, snoozeEnd = elapsed + delay)
+    }
+
+    // After a long shutdown a recent repeat can be due even if the stored one is stale.
+    fun due(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
+        if (!enabled || next <= 0 || next > now) return null
+        if (now - next < RING_LIMIT) return next
+        if (days == 0) return null
+        return scheduled(now - RING_LIMIT, zone).next.takeIf { it <= now }
+    }
+
+    fun fired(now: Long, zone: ZoneId = ZoneId.systemDefault()): Alarm {
+        val occurrence = due(now, zone) ?: next.takeIf { it > 0 } ?: now
+        val date = if (snoozed && occurrence == next) lastDate else occurrence.localDay(zone).toString()
+        return copy(enabled = days != 0, lastDate = date).scheduled(now, zone)
+    }
 }
 
 data class Countdown(
@@ -40,6 +76,8 @@ data class Countdown(
         if (running) (end - now).coerceAtLeast(0) else left
     fun runFor(ms: Long, elapsed: Long, wall: Long) =
         copy(end = elapsed + ms, wallEnd = wall + ms, left = ms)
+    fun extended() = if (running) copy(end = end + 60000, wallEnd = wallEnd + 60000, left = left + 60000)
+        else copy(left = left + 60000)
     fun restored(reboot: Boolean, elapsed: Long, wall: Long) = when {
         !running -> this
         reboot -> copy(end = elapsed + (wallEnd - wall).coerceIn(0L, left))

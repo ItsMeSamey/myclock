@@ -3,11 +3,8 @@ package dev.dayclock
 import android.content.Intent
 import android.os.SystemClock.elapsedRealtime
 import android.provider.Settings
-import android.util.TypedValue
 import android.view.Gravity
-import android.widget.LinearLayout
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
+import smallthingz.ui.text.NativeTypographyRole
 
 internal data class Stopwatch(
     val accumulated: Long = 0,
@@ -67,48 +64,72 @@ fun ClockActivity.stopwatch() {
         save(next)
         render()
     }
-    fun readout(size: Int) = NativeText(this, ui.colors.pageControls, NativeTextStyle(weight = 500)).apply {
-        gravity = Gravity.CENTER
-        maxLines = 1
-        fontFeatureSettings = "tnum"
-        minimumHeight = (size * 1.35f * resources.displayMetrics.density).toInt()
-        setAutoSizeTextTypeUniformWithConfiguration(12, size, 1, TypedValue.COMPLEX_UNIT_SP)
+    val total = digits("", 50).apply { gravity = Gravity.CENTER }
+    val current = digits("", 16, true).apply { gravity = Gravity.CENTER }
+    val paused = !watch.running && watch.accumulated > 0
+    val primary = if (watch.running) "Pause" else if (paused) "Resume" else "Start"
+    val controls = line(
+        ui.command(if (paused) "Reset" else "Lap", enabled = paused || watch.running) {
+            update(if (paused) Stopwatch() else watch.lap(elapsedRealtime()))
+        },
+        ui.command(primary, filled = true) { update(watch.toggle(elapsedRealtime())) },
+        ui.command("Share", enabled = paused) {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, watch.results())
+            startActivity(Intent.createChooser(send, "Share results"))
+        }
+    )
+    val dial = Dial(ui.colors).apply { sweep = 0f }
+    val size = minOf(resources.configuration.screenWidthDp - 52,340,
+        (resources.configuration.screenHeightDp * .45f).toInt()).coerceAtLeast(190)
+    val face = android.widget.FrameLayout(this).apply {
+        background = dial
+        addView(stack(total,current,gap=0),android.widget.FrameLayout.LayoutParams(dp(size * 7 / 10),-2,Gravity.CENTER))
     }
-    val total = readout(68)
-    add(total, 32)
-    val current = readout(21)
-    add(current, 0)
+    add(android.widget.FrameLayout(this).apply {
+        addView(face,android.widget.FrameLayout.LayoutParams(dp(size),dp(size),Gravity.CENTER))
+    },24)
+    add(controls,28)
     fun display() {
         val time = watch.elapsed(elapsedRealtime())
+        dial.sweep = (time % 60000) / 60000f
         total.text = watchTime(time)
         current.text = when {
             watch.laps.isNotEmpty() -> "Lap ${watch.laps.size + 1}   ${watchTime(time - watch.laps.last())}"
             watch.running -> "Running"
-            time > 0 -> "Paused"
+            paused -> "Paused"
             else -> "Ready"
         }
     }
-    display()
-    if (watch.running) tick(32, ::display)
+    if (watch.running) tick(32, ::display) else display()
 
-    val paused = !watch.running && watch.accumulated > 0
-    val primary = if (watch.running) "Pause" else if (paused) "Resume" else "Start"
-    val controls = LinearLayout(this)
-    fun addCommand(label: String, filled: Boolean = false, click: () -> Unit) {
-        controls.addView(ui.command(label, filled, click = click), LinearLayout.LayoutParams(0, -2, 1f))
+    val laps = watch.laps
+    if (laps.isEmpty()) return
+    val splits = laps.indices.map(watch::split)
+    val best = splits.min()
+    val worst = splits.max()
+    fun rows(count: Int) {
+        fun cell(value: String, muted: Boolean = false) =
+            digits(value, if (muted) 15 else 19, muted).apply { gravity = Gravity.END }
+        val header = line(digits("Lap", 15, true), cell("Split", true), cell("Total", true))
+        val entries = laps.indices.reversed().take(count).map { i ->
+            val tag = when {
+                best == worst -> ""
+                splits[i] == best -> " · Fastest"
+                splits[i] == worst -> " · Slowest"
+                else -> ""
+            }
+            line(digits("${i + 1}$tag", 16), cell(watchTime(splits[i])), cell(watchTime(laps[i]), true))
+        }
+        add(panel(header, *entries.toTypedArray()))
     }
-    if (watch.running) addCommand("Lap") { update(watch.lap(elapsedRealtime())) }
-    if (paused) addCommand("Reset") { update(Stopwatch()) }
-    addCommand(primary, true) { update(watch.toggle(elapsedRealtime())) }
-    if (paused) addCommand("Share") {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, watch.results())
-        startActivity(Intent.createChooser(send, "Share results"))
+    add(ui.text("Completed laps", NativeTypographyRole.TITLE_MEDIUM), 24)
+    if (laps.size > 5 && best != worst) {
+        fun summary(title: String, split: Long) = stack(
+            ui.text("$title · Lap ${splits.indexOf(split) + 1}", NativeTypographyRole.LABEL_LARGE, muted = true),
+            digits(watchTime(split), 24))
+        add(line(summary("Fastest", best), summary("Slowest", worst)))
     }
-    add(controls, 24)
-    if (watch.laps.isNotEmpty()) {
-        add(ui.group(*watch.laps.indices.reversed().map { i ->
-            ui.row("Lap ${i + 1}", "Total ${watchTime(watch.laps[i])}", ui.text(watchTime(watch.split(i))))
-        }.toTypedArray()), 24)
-    }
+    rows(5)
+    if (laps.size > 5) add(ui.command("All ${laps.size} laps") { page("Lap times") { rows(laps.size) } })
 }

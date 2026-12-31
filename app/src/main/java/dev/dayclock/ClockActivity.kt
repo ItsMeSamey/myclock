@@ -11,7 +11,6 @@ import android.widget.ScrollView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import smallthingz.ui.common.ScreenControls
-import smallthingz.ui.common.SegmentOption
 import smallthingz.ui.components.NativeThemeMode
 import smallthingz.ui.icons.MaterialRoundedIcon
 import smallthingz.ui.text.NativeTypographyRole
@@ -19,12 +18,24 @@ import kotlin.math.roundToInt
 
 class ClockActivity : ComponentActivity() {
     val store by lazy { ClockStore(this) }
+    var editing: Alarm? = null
     lateinit var ui: ScreenControls
         private set
     lateinit var body: LinearLayout
         private set
     val leases = mutableListOf<AutoCloseable>()
-    private val tabs = listOf("Alarms", "Clocks", "Timers", "Stopwatch").mapIndexed { i, title -> SegmentOption(i, title) }
+    var themeMode: NativeThemeMode
+        get() = NativeThemeMode.valueOf(getPreferences(0).getString("mode","SYSTEM")!!)
+        set(value) { getPreferences(0).edit().putString("mode",value.name).apply() }
+    var footer: View? = null
+    private var scroller: ScrollView? = null
+    private val offsets = IntArray(4)
+    fun switchTab(index: Int) {
+        if (index == tab) { scroller?.smoothScrollTo(0,0); return }
+        offsets[tab] = scroller?.scrollY ?: 0
+        tab = index
+        render()
+    }
     private var tab = 0
     private val pages = ArrayDeque<Pair<String, () -> Unit>>()
     private val handler = Handler(Looper.getMainLooper())
@@ -34,11 +45,19 @@ class ClockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        tab = (savedInstanceState?.getInt("tab") ?: intent.getIntExtra("tab", 0)).coerceIn(tabs.indices)
+        tab = (savedInstanceState?.getInt("tab") ?: intent.getIntExtra("tab", 0)).coerceIn(destinations.indices)
+    }
+
+    override fun onPostCreate(state: Bundle?) {
+        super.onPostCreate(state)
+        @Suppress("DEPRECATION")
+        val draft = state?.getSerializable("alarmDraft") as? Alarm ?: return
+        editAlarm(store.alarms.find { it.id == draft.id }, draft)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
+        editing?.let { outState.putSerializable("alarmDraft", it) }
         super.onSaveInstanceState(outState)
     }
 
@@ -47,7 +66,7 @@ class ClockActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.hasExtra("tab")) {
             pages.clear()
-            tab = intent.getIntExtra("tab", 0).coerceIn(tabs.indices)
+            tab = intent.getIntExtra("tab", 0).coerceIn(destinations.indices)
             render()
         }
     }
@@ -63,7 +82,10 @@ class ClockActivity : ComponentActivity() {
     private fun refresh() {
         if (unsubscribe == null) return
         if (store.ringing.isNotEmpty()) startActivity(Intent(this, RingActivity::class.java))
-        else if (!::ui.isInitialized || pages.isEmpty() && (tab == 0 || tab == 2)) render()
+        else if (!::ui.isInitialized || pages.isEmpty() && (tab == 0 || tab == 2)) {
+            offsets[tab] = scroller?.scrollY ?: 0
+            render()
+        }
     }
 
     override fun onPause() {
@@ -85,6 +107,7 @@ class ClockActivity : ComponentActivity() {
     }
 
     fun page(title: String, build: () -> Unit) {
+        if (pages.isEmpty()) offsets[tab] = scroller?.scrollY ?: 0
         pages.addLast(title to build)
         render()
     }
@@ -93,6 +116,9 @@ class ClockActivity : ComponentActivity() {
         leases.filterIsInstance<smallthingz.ui.common.DropdownGroup>().firstOrNull { it.isExpanded }?.let {
             it.dismiss()
             return
+        }
+        currentFocus?.let {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken,0)
         }
         if (pages.removeLastOrNull() != null) render()
     }
@@ -125,7 +151,8 @@ class ClockActivity : ComponentActivity() {
 
     fun render() {
         release()
-        ui = ScreenControls(this, NativeThemeMode.SYSTEM)
+        footer = null
+        ui = ScreenControls(this, themeMode)
         val page = pages.lastOrNull()
         pop.isEnabled = page != null
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -134,32 +161,44 @@ class ClockActivity : ComponentActivity() {
             setPadding(dp(if (page == null) 20 else 4), dp(12), dp(20), dp(8))
             minimumHeight = dp(72)
             if (page != null) addView(ui.action(MaterialRoundedIcon.ArrowBack, "Back", click = ::back))
-            addView(ui.text(page?.first ?: tabs[tab].label, NativeTypographyRole.HEADLINE_LARGE),
+            addView(ui.text(page?.first ?: destinations[tab], NativeTypographyRole.HEADLINE_LARGE),
                 LinearLayout.LayoutParams(0, -2, 1f))
-            if (page == null && tab == 0) addView(ui.primaryNavigationAction(MaterialRoundedIcon.Add, "Add alarm") {
-                editAlarm()
-            }, dp(52), dp(52))
+            if (page == null) {
+                if (tab == 0) addView(ui.action(MaterialRoundedIcon.Settings,"Alarm settings") { settings() },dp(48),dp(48))
+                if (tab < 3 && (tab != 2 || store.timers.isNotEmpty())) addView(ui.primaryNavigationAction(MaterialRoundedIcon.Add,
+                    listOf("Add alarm","Add city","Add timer")[tab]) {
+                    when (tab) { 0 -> editAlarm(); 1 -> addCity(); 2 -> addTimer() }
+                }, dp(48), dp(48))
+            }
         }
         root.addView(header, -1, -2)
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), 0, dp(20), dp(24))
+            setPadding(dp(16), 0, dp(16), dp(24))
         }
-        root.addView(ScrollView(this).apply { addView(body, -1, -2) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val scroll = ScrollView(this).apply { addView(body,-1,-2); isVerticalScrollBarEnabled = false }
+        scroller = scroll
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         if (page != null) page.second()
         else {
-            if (tab == 0 || tab == 2) warnings()
+            editing = null
             when (tab) {
                 0 -> alarms()
                 1 -> world()
                 2 -> timers()
                 3 -> stopwatch()
             }
-            root.addView(ui.segments(tabs, tab) {
-                tab = it
-                root.post { render() }
-            }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), dp(8), dp(8), dp(12)) })
+            if (tab == 0 || tab == 2) warnings()
+            root.addView(navigation(tab) { root.post { switchTab(it) } },-1,-2)
+            val offset = offsets[tab]
+            if (offset > 0) scroll.post { scroll.scrollTo(0,offset) }
         }
-        ui.install(root)
+        footer?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),dp(8),dp(16),dp(12)) }) }
+        val maxWidth = dp(620)
+        val outer = android.widget.FrameLayout(this)
+        val params = android.widget.FrameLayout.LayoutParams(
+            if (resources.configuration.screenWidthDp > 620) maxWidth else -1,-1,Gravity.CENTER_HORIZONTAL)
+        outer.addView(root,params)
+        ui.install(outer)
     }
 }

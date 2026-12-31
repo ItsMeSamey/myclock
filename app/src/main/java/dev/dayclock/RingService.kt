@@ -6,13 +6,43 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.*
 
 private const val CHANNEL = "ringing"
 internal const val ALERT = 41
 
-internal fun Context.ringNotification(store: ClockStore, id: String, fallback: Boolean = false): Notification {
+internal fun Context.startRinging(store: ClockStore) {
+    try {
+        startForegroundService(Intent(this, RingService::class.java))
+    } catch (_: IllegalStateException) {
+        // An inexact wakeup may lack permission to start a foreground service.
+        val manager = getSystemService(NotificationManager::class.java)!!
+        if (manager.areNotificationsEnabled()) for (id in store.ringing) {
+            manager.notify(id, ALERT, ringNotification(store, id, fallback = true))
+        }
+    }
+}
+
+internal fun Context.missedNotification(id: String, at: Long, label: String, timer: Boolean) {
+    val manager = getSystemService(NotificationManager::class.java)!!
+    if (!manager.areNotificationsEnabled()) return
+    val channel = NotificationChannel("missed", "Missed alerts", NotificationManager.IMPORTANCE_LOW)
+    manager.createNotificationChannel(channel)
+    val tab = if (timer) 2 else 0
+    val open = Intent(this, ClockActivity::class.java).putExtra("tab", tab)
+    val notice = Notification.Builder(this, channel.id).setSmallIcon(R.drawable.ic_clock)
+        .setContentTitle(if (timer) "Missed timer" else "Missed alarm")
+        .setContentText(label.ifBlank { android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(at)) })
+        .setWhen(at).setShowWhen(true).setAutoCancel(true)
+        .setContentIntent(PendingIntent.getActivity(this, 100 + tab, open, PendingIntent.FLAG_IMMUTABLE))
+        .build()
+    manager.notify(id, 42, notice)
+}
+
+private fun Context.ringNotification(store: ClockStore, id: String, fallback: Boolean = false): Notification {
     val channel = NotificationChannel(if (fallback) "backup" else CHANNEL,
         if (fallback) "Backup alerts" else "Alarms and timers", NotificationManager.IMPORTANCE_HIGH)
     if (fallback) {
@@ -23,12 +53,15 @@ internal fun Context.ringNotification(store: ClockStore, id: String, fallback: B
     val alarm = store.alarms.find { it.id == id }
     val timer = store.timers.find { it.id == id }
     val title = alarm?.label?.ifBlank { "Alarm" } ?: timer?.label?.ifBlank { "Timer" } ?: "Clock"
-    val others = store.ringing.size - 1
+    val alerts = store.alerts
+    val others = alerts.size - 1
+    val minutes = alarm?.snoozeMinutes ?: 10
     val detail = if (alarm == null) "Time’s up" else "Alarm ringing"
     val open = PendingIntent.getActivity(this, 0, Intent(this, RingActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
     fun action(name: String, text: String): Notification.Action {
-        val intent = Intent(this, ClockReceiver::class.java).setAction(name).setData(Uri.fromParts("clock", id, null))
+        val intent = Intent(this, ClockReceiver::class.java).setAction(name).setData(Uri.parse("clock://alert/${alerts[id]}").buildUpon().appendPath(id).build())
+            .putExtra("at", alerts.getValue(id))
         return Notification.Action.Builder(null, text,
             PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)).build()
     }
@@ -40,7 +73,7 @@ internal fun Context.ringNotification(store: ClockStore, id: String, fallback: B
         }
         .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
         .setContentIntent(open).setFullScreenIntent(open, true).setOngoing(true).setTimeoutAfter(if (fallback) RING_LIMIT else 0L)
-        .addAction(action(SNOOZE, "Snooze 10 min")).addAction(action(DISMISS, "Dismiss")).build()
+        .addAction(action(SNOOZE, "Snooze $minutes min")).addAction(action(DISMISS, "Dismiss")).build()
 }
 
 class RingService : Service() {
@@ -54,8 +87,11 @@ class RingService : Service() {
     private val wake by lazy { getSystemService(PowerManager::class.java)!!
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dayclock:ring").apply { setReferenceCounted(false) } }
     private val vibrator by lazy { getSystemService(Vibrator::class.java)!! }
+    private val audio = HandlerThread("Alarm sound").apply { start() }
+    private val player = Handler(audio.looper)
     private var sound: Ringtone? = null
-    private var current: String? = null
+    private var beeper: ToneGenerator? = null
+    @Volatile private var current: String? = null
     private var count = 0
 
     override fun onCreate() {
@@ -83,7 +119,7 @@ class RingService : Service() {
         current = id
         wake.acquire(RING_LIMIT + 5000)
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ store.dismiss(id) },
+        handler.postDelayed({ store.timeout(id, alert.value) },
             (alert.value + RING_LIMIT - System.currentTimeMillis()).coerceIn(0L, RING_LIMIT))
         val alarm = store.alarms.find { it.id == id }
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
@@ -91,26 +127,57 @@ class RingService : Service() {
         vibrator.cancel()
         if (alarm?.vibrate != false) vibrator.vibrate(
             VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0), attributes)
-        sound?.stop()
+        // Custom sounds may require slow provider I/O. Keep dismiss and vibration responsive.
+        player.post {
+            stopAudio()
+            if (current == id) play(id, alarm, attributes)
+        }
+    }
+
+    private fun play(id: String, alarm: Alarm?, attributes: AudioAttributes) {
         val sources = listOfNotNull(alarm?.sound?.takeIf { it.isNotBlank() }?.let(Uri::parse),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
-        sound = sources.firstNotNullOfOrNull { uri ->
-            runCatching {
-                RingtoneManager.getRingtone(this, uri)?.apply {
-                    audioAttributes = attributes
-                    isLooping = true
-                    play()
-                }?.takeIf { it.isPlaying }
-            }.getOrNull()
+        for (uri in sources.distinct()) {
+            val tone = runCatching { RingtoneManager.getRingtone(this, uri) }.getOrNull() ?: continue
+            if (current != id) return
+            val playing = runCatching {
+                tone.audioAttributes = attributes
+                tone.isLooping = true
+                tone.play()
+                tone.isPlaying
+            }.getOrDefault(false)
+            if (playing && current == id) {
+                sound = tone
+                return
+            }
+            runCatching { tone.stop() }
         }
+        // No usable alarm sounds, including before first unlock.
+        val fallback = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 90) }.getOrNull() ?: return
+        beeper = fallback
+        fun beep() {
+            if (current != id || beeper !== fallback) return
+            fallback.startTone(ToneGenerator.TONE_PROP_BEEP2, 500)
+            player.postDelayed({ beep() }, 1000)
+        }
+        beep()
+    }
+
+    private fun stopAudio() {
+        runCatching { sound?.stop() }
+        sound = null
+        beeper?.release()
+        beeper = null
     }
 
     override fun onDestroy() {
         active = false
         unsubscribe()
         handler.removeCallbacksAndMessages(null)
-        sound?.stop()
+        current = null
+        player.post { stopAudio() }
+        audio.quitSafely()
         vibrator.cancel()
         if (wake.isHeld) wake.release()
         super.onDestroy()
