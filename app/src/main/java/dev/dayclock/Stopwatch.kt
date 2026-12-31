@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.SystemClock.elapsedRealtime
 import android.provider.Settings
 import android.view.Gravity
-import smallthingz.ui.text.NativeTypographyRole
 
 internal data class Stopwatch(
     val accumulated: Long = 0,
@@ -65,7 +64,7 @@ fun ClockActivity.stopwatch() {
         render()
     }
     val total = digits("", 50).apply { gravity = Gravity.CENTER }
-    val current = digits("", 16, true).apply { gravity = Gravity.CENTER }
+    val current = if (watch.laps.isEmpty()) null else digits("", 16, true).apply { gravity = Gravity.CENTER }
     val paused = !watch.running && watch.accumulated > 0
     val primary = if (watch.running) "Pause" else if (paused) "Resume" else "Start"
     val controls = line(
@@ -84,7 +83,7 @@ fun ClockActivity.stopwatch() {
         (resources.configuration.screenHeightDp * .45f).toInt()).coerceAtLeast(190)
     val face = android.widget.FrameLayout(this).apply {
         background = dial
-        addView(stack(total,current,gap=0),android.widget.FrameLayout.LayoutParams(dp(size * 7 / 10),-2,Gravity.CENTER))
+        addView(if (current == null) total else stack(total,current,gap=0),android.widget.FrameLayout.LayoutParams(dp(size * 7 / 10),-2,Gravity.CENTER))
     }
     add(android.widget.FrameLayout(this).apply {
         addView(face,android.widget.FrameLayout.LayoutParams(dp(size),dp(size),Gravity.CENTER))
@@ -94,12 +93,7 @@ fun ClockActivity.stopwatch() {
         val time = watch.elapsed(elapsedRealtime())
         dial.sweep = (time % 60000) / 60000f
         total.text = watchTime(time)
-        current.text = when {
-            watch.laps.isNotEmpty() -> "Lap ${watch.laps.size + 1}   ${watchTime(time - watch.laps.last())}"
-            watch.running -> "Running"
-            paused -> "Paused"
-            else -> "Ready"
-        }
+        current?.text = "Lap ${watch.laps.size + 1}   ${watchTime(time - watch.laps.last())}"
     }
     if (watch.running) tick(32, ::display) else display()
 
@@ -122,13 +116,6 @@ fun ClockActivity.stopwatch() {
             line(digits("${i + 1}$tag", 16), cell(watchTime(splits[i])), cell(watchTime(laps[i]), true))
         }
         add(panel(header, *entries.toTypedArray()))
-    }
-    add(ui.text("Completed laps", NativeTypographyRole.TITLE_MEDIUM), 24)
-    if (laps.size > 5 && best != worst) {
-        fun summary(title: String, split: Long) = stack(
-            ui.text("$title · Lap ${splits.indexOf(split) + 1}", NativeTypographyRole.LABEL_LARGE, muted = true),
-            digits(watchTime(split), 24))
-        add(line(summary("Fastest", best), summary("Slowest", worst)))
     }
     rows(5)
     if (laps.size > 5) add(ui.command("All ${laps.size} laps") { page("Lap times") { rows(laps.size) } })

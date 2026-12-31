@@ -29,14 +29,14 @@ fun ClockActivity.warnings(review: Boolean = false) {
     val nm = getSystemService(NotificationManager::class.java)!!
     val uri = Uri.parse("package:$packageName")
     fun warn(label: String, action: String) {
-        rows.add(ui.row(label, "Open settings") {
+        rows.add(ui.row(label) {
             runCatching { startActivity(Intent(action, uri)) }.onFailure {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
             }
         })
     }
-    if (!store.exact) warn("Allow exact alarms to prevent delays", Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-    if (!nm.areNotificationsEnabled()) rows.add(ui.row("Allow alarm notifications", "Show snooze and dismiss controls") {
+    if (!store.exact) warn("Allow exact alarms", Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+    if (!nm.areNotificationsEnabled()) rows.add(ui.row("Allow notifications") {
         if (Build.VERSION.SDK_INT >= 33 && !getPreferences(0).getBoolean("asked",false)) {
             getPreferences(0).edit().putBoolean("asked",true).apply()
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),1)
@@ -44,15 +44,16 @@ fun ClockActivity.warnings(review: Boolean = false) {
     })
     if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent())
         warn("Allow lock screen alarms", Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
-    if (getSystemService(AudioManager::class.java)!!.getStreamVolume(AudioManager.STREAM_ALARM) == 0)
-        rows.add(ui.row("Alarm volume is off","Adjust volume") { startActivity(Intent(Settings.ACTION_SOUND_SETTINGS)) })
+    val muted = getSystemService(AudioManager::class.java)!!.getStreamVolume(AudioManager.STREAM_ALARM) == 0
+    if (muted || review) {
+        rows.add(ui.row(if (muted) "Turn up alarm volume" else "Alarm volume") {
+            startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+        })
+    }
     when {
-        rows.isEmpty() && review -> add(ui.text("Alarm settings are ready"))
         rows.isEmpty() -> return
-        review -> add(ui.group(*rows.toTypedArray()))
-        else -> add(ui.group(ui.row("Review alarm settings", if (rows.size == 1) "One setting needs attention" else "${rows.size} settings need attention") {
-            settings()
-        }))
+        review || rows.size == 1 -> add(ui.group(*rows.toTypedArray()))
+        else -> add(ui.group(ui.row("Review alarm settings", accessory = ui.text(rows.size.toString())) { settings() }))
     }
 }
 

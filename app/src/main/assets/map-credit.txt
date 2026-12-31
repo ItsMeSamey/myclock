@@ -1,0 +1,8 @@
+Land dots sampled at 3° intervals from Natural Earth 1:110m land, public domain.
+https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/
+https://www.naturalearthdata.com/about/terms-of-use/
+
+Representative city coordinates and aliases from IANA Time Zone Database
+2026c, zone.tab and tzdata.zi, public domain. Additional named cities use
+approximate city centres. Pins show cities, not a device location.
+https://www.iana.org/time-zones

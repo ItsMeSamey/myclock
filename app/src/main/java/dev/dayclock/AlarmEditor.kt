@@ -108,7 +108,7 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
         val label = when {
             !preview.enabled -> "Alarm is off"
             preview.snoozed -> "Snoozed until " + DateFormat.getTimeFormat(this).format(java.util.Date(preview.next))
-            else -> whenDue(preview.next).substringBefore("  ·") + "  ·  In " + until(preview.next)
+            else -> dueDay(preview.next) + " · In " + until(preview.next)
         }
         if (hint.text.toString() != label) hint.text = label
     }
@@ -182,7 +182,7 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
     }
     leases.add(AutoCloseable { picker.unregister() })
     val title = soundUri()?.let { runCatching { RingtoneManager.getRingtone(this,it)?.getTitle(this) }.getOrNull() }
-    sound.bind("Sound","Fades in over 60 seconds",value=title ?: "Default") {
+    sound.bind("Sound",value=title ?: "Default") {
         hideKeyboard()
         val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
             .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE,RingtoneManager.TYPE_ALARM)

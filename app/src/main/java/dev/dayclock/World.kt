@@ -11,7 +11,6 @@ import smallthingz.ui.icons.MaterialRoundedIconDrawable
 import smallthingz.ui.components.NativeMenuAction
 import smallthingz.ui.components.NativeSlider
 import androidx.lifecycle.lifecycleScope
-import android.widget.ImageView
 import android.widget.SeekBar
 import android.view.View
 import smallthingz.ui.text.NativeTypographyRole as Role
@@ -38,19 +37,17 @@ private fun ClockActivity.saveZones(zones: List<String>) {
 }
 
 private fun ZonedDateTime.difference(local: ZonedDateTime): String {
-    val day = when (val days = toLocalDate().toEpochDay() - local.toLocalDate().toEpochDay()) {
-        -1L -> "Yesterday"
-        0L -> "Today"
-        1L -> "Tomorrow"
-        else -> "$days days"
+    val day = when (toLocalDate().toEpochDay() - local.toLocalDate().toEpochDay()) {
+        -1L -> " · Yesterday"
+        0L -> ""
+        1L -> " · Tomorrow"
+        else -> " · " + format(DateTimeFormatter.ofPattern("MMM d"))
     }
     val minutes = (offset.totalSeconds - local.offset.totalSeconds) / 60
-    if (minutes == 0) return "$day · Same time"
-    val hours = abs(minutes) / 60
+    if (minutes == 0) return "Same time"
     val remainder = abs(minutes) % 60
-    val duration = listOfNotNull(if (hours > 0) "${hours}h" else null,
-        if (remainder > 0) "${remainder}m" else null).joinToString(" ")
-    return "$day · $duration " + if (minutes > 0) "ahead" else "behind"
+    val sign = if (minutes < 0) "−" else "+"
+    return sign + "${abs(minutes) / 60}h" + (if (remainder == 0) "" else " ${remainder}m") + day
 }
 
 private fun Context.clockFormat() =
@@ -59,18 +56,19 @@ private fun Context.clockFormat() =
 fun ClockActivity.world() {
     val zones = worldZones()
     val time = clockFormat()
-    val date = DateTimeFormatter.ofPattern("EEEE, MMMM d")
-    val localTime = digits("", 74)
-    val localDate = ui.text("", Role.TITLE_MEDIUM, muted = true)
-    add(localTime, 0)
-    add(localDate, 0)
-    if (zones.isEmpty()) add(ui.command("Add city", filled = true) { addCity() }, 24)
-    else add(ui.command("Compare times", filled = true) { page("Compare times") { compare(zones) } }, 20)
-    val cards = zones.map { id ->
+    val date = DateTimeFormatter.ofPattern("EEE, MMM d")
+    val localTime = digits("", 56)
+    val localDate = ui.text("", Role.BODY_MEDIUM, muted = true)
+    val action = if (zones.isEmpty()) ui.command("Add city", true) { addCity() }
+        else tonal("Compare") { page("Compare times") { compare(zones) } }
+    add(withEnd(stack(localTime, localDate, gap = 0), action), 0)
+    val map = WorldMap(this, ui.colors, zones)
+    add(ui.group(map))
+    val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    add(list, 4)
+    val cards = zones.associateWith { id ->
         val zone = ZoneId.of(id.zoneId())
-        val clock = digits("", 40)
-        val detail = ui.text("", Role.BODY_MEDIUM, singleLine = false, muted = true)
-        val icon = ImageView(this)
+        val clock = ui.text("", Role.HEADLINE_SMALL)
         lateinit var more: View
         more = ui.action(Icon.MoreVert, "Options for ${id.city()}") {
             ui.menu(more, lifecycleScope,
@@ -83,33 +81,42 @@ fun ClockActivity.world() {
                     render()
                 })
         }
-        val title = LinearLayout(this).apply {
+        val row = ui.row(id.city(), accessory = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(icon, dp(23), dp(23))
-            addView(ui.text(id.city(), Role.TITLE_LARGE), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+            addView(clock)
             addView(more, dp(48), dp(48))
-        }
-        add(panel(title, clock, detail))
+        }) { map.select(id) }
+        val card = ui.group(row)
+        list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         fun update(local: ZonedDateTime) {
             val now = local.withZoneSameInstant(zone)
-            val day = now.hour in 6..17
-            val glyph = if (day) Icon.LightMode else Icon.DarkMode
-            icon.setImageDrawable(MaterialRoundedIconDrawable(glyph, resources.displayMetrics.density, ui.colors.primary))
-            icon.contentDescription = if (day) "Day" else "Night"
-            clock.text = time.format(now)
-            detail.setText(now.difference(local))
+            val glyph = if (now.hour in 6..17) Icon.LightMode else Icon.DarkMode
+            val active = id == map.selected
+            val tint = if (active) ui.colors.primary else ui.colors.onSurfaceVariant
+            val icon = MaterialRoundedIconDrawable(glyph, resources.displayMetrics.density, tint)
+            row.bind(id.city(), now.difference(local), icon, onClick = { map.select(id) })
+            clock.setText(time.format(now))
+            clock.setTextColor(if (active) ui.colors.primary else ui.colors.onSurface)
+            if (active) map.contentDescription = "World map, ${id.city()}, ${time.format(now)}"
         }
-        ::update
+        card to ::update
     }
-    if (zones.size > 1) add(ui.text("The widget shows the first two cities.", Role.BODY_SMALL, muted = true))
+    map.onSelect = { id ->
+        val selected = cards.getValue(id).first
+        list.removeView(selected)
+        list.addView(selected, 0)
+        val now = ZonedDateTime.now()
+        cards.values.forEach { it.second(now) }
+    }
     var lastMinute: ZonedDateTime? = null
     tick {
         val local = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)
         if (local != lastMinute) {
             lastMinute = local
             localTime.text = time.format(local)
-            localDate.setText("Local time · ${date.format(local)}")
-            cards.forEach { it(local) }
+            localDate.setText(date.format(local))
+            map.illuminate(local)
+            cards.values.forEach { it.second(local) }
         }
     }
 }
@@ -130,7 +137,7 @@ private fun ClockActivity.compare(zones: List<String>) {
     fun show() {
         val local = day.atTime(slider.progress / 4, slider.progress % 4 * 15).atZone(ZoneId.systemDefault())
         localTime.text = time.format(local)
-        localDate.setText("Local time · ${date.format(local)}")
+        localDate.setText(date.format(local))
         rows.forEachIndexed { i, (zone, row) ->
             val there = local.withZoneSameInstant(zone)
             row.bind(zones[i].city(), date.format(there), value = time.format(there))

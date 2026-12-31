@@ -6,7 +6,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.widget.LinearLayout
 import smallthingz.ui.components.*
-import smallthingz.ui.text.NativeTypographyRole
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
@@ -15,11 +14,9 @@ import kotlin.math.abs
 internal fun DayOfWeek.bit() = 1 shl (value - 1)
 
 internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View {
-    val compact = resources.configuration.screenHeightDp < 740
     val locale = resources.configuration.locales[0]
     val start = WeekFields.of(locale).firstDayOfWeek
     val days = List(7) { start.plus(it.toLong()) }
-    val summary = ui.text("", NativeTypographyRole.BODY_MEDIUM, muted = true, singleLine = false)
     val style = NativeChoiceStyle(
         outlined = false, radiusDp = 0f, horizontalPaddingDp = 0f, minHeightDp = 48f,
         textStyle = NativeTextStyle(14f, weight = 500), selectedTextStyle = NativeTextStyle(14f, weight = 700)
@@ -39,7 +36,6 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View
     fun select(value: Int) {
         mask = value
         chips.forEachIndexed { index, chip -> chip.bindChecked(mask and days[index].bit() != 0) }
-        summary.setText(if (mask == 0) "Does not repeat" else repeatLabel(mask))
         change(mask)
     }
     chips.forEachIndexed { i, chip ->
@@ -123,7 +119,5 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View
     }
     sweep.tag = "Week"
     sweep.addView(strip,-1,-2)
-    select(initial)
-    if (compact) return sweep
-    return stack(withEnd(ui.text("Repeat",NativeTypographyRole.TITLE_MEDIUM),summary),sweep,gap=10)
+    return sweep
 }

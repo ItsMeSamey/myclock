@@ -30,14 +30,15 @@ fun until(target: Long): String {
         (minutes % 60).takeIf { it > 0 }?.let { "${it}m" }).joinToString(" ")
 }
 
-fun ClockActivity.whenDue(target: Long): String {
+fun ClockActivity.whenDue(target: Long) = dueDay(target) + " · " + DateFormat.getTimeFormat(this).format(Date(target))
+
+fun dueDay(target: Long): String {
     val date = Instant.ofEpochMilli(target).atZone(ZoneId.systemDefault()).toLocalDate()
-    val day = when(date) {
+    return when(date) {
         LocalDate.now() -> "Today"
         LocalDate.now().plusDays(1) -> "Tomorrow"
-        else -> DateFormat.format("EEE, MMM d",target)
+        else -> DateFormat.format("EEE, MMM d",target).toString()
     }
-    return "$day  ·  " + DateFormat.getTimeFormat(this).format(Date(target))
 }
 
 private fun ClockActivity.overview(next: Alarm?) {
@@ -51,7 +52,7 @@ private fun ClockActivity.overview(next: Alarm?) {
     val dial = Dial(ui.colors)
     val side = if (resources.configuration.screenWidthDp < 365) 90 else 116
     val face = ImageView(this).apply { setImageDrawable(dial); minimumHeight = dp(side) }
-    val info = stack(label,big,detail,gap = 2)
+    val info = if (next == null) stack(label,detail) else stack(label,big,gap=2)
     val card = panel(withEnd(info,face,dp(side)))
     ui.appearance.groupSurfaces.rangeBufferPill.copy(cornerRadiusDp = 26f,fillAlpha = .58f).bindImmediately(card,ui.colors)
     add(card,8)
@@ -61,7 +62,7 @@ private fun ClockActivity.overview(next: Alarm?) {
         val value = next?.let { until(it.next) } ?: format.format(Date())
         if (big.text.toString() != value) {
             big.text = value
-            detail.setText(next?.let { whenDue(it.next) } ?: DateFormat.format("EEEE, MMM d",Date()).toString())
+            if (next == null) detail.setText(DateFormat.format("EEEE, MMM d",Date()).toString())
         }
     }
 }
@@ -71,7 +72,7 @@ fun ClockActivity.alarms() {
     val next = all.filter { it.enabled }.minByOrNull { it.next }
     val draft = editing
     if (draft != null && all.none { it.id == draft.id }) addEditor(draft,null)
-    if (hasDraft("")) add(ui.command("Resume unsaved alarm") { editAlarm(animate=true) },8)
+    if (hasDraft("")) add(ui.command("Resume draft") { editAlarm(animate=true) },8)
     if (all.isEmpty() && draft != null) return
     if (all.isEmpty()) {
         val dial = Dial(ui.colors)
@@ -80,27 +81,20 @@ fun ClockActivity.alarms() {
             setImageDrawable(dial)
             minimumHeight = dp(side)
         }
-        val local = digits("",56).apply { gravity = Gravity.CENTER }
         val date = digits("",17,true).apply { gravity = Gravity.CENTER }
-        val format = DateFormat.getTimeFormat(this)
         tick {
             dial.time = LocalTime.now()
             val now = Date()
-            if (local.text.toString() != format.format(now)) {
-                local.text = format.format(now)
-                date.text = DateFormat.format("EEEE, MMMM d",now)
-            }
+            date.text = DateFormat.format("EEEE, MMMM d",now)
         }
         add(face,24)
-        add(local,16)
         add(date,0)
-        add(ui.command("Set your first alarm",true) { editAlarm(animate=true) }.apply {
+        add(ui.command("Set alarm",true) { editAlarm(animate=true) }.apply {
             setLeadingIcon(getDrawable(R.drawable.ic_alarm))
         },32)
         return
     }
-    if (draft == null || all.any { it.id == draft.id }) overview(next)
-    add(ui.text(if (next == null) "All alarms off" else "Your alarms",TITLE_MEDIUM, muted = true),24)
+    if (draft == null) overview(next)
     all.forEach { a ->
         if (draft?.id == a.id) {
             addEditor(draft,a)
@@ -108,7 +102,10 @@ fun ClockActivity.alarms() {
         }
         val value = time(a)
         val title = digits(value,39,!a.enabled)
-        val summary = listOf(if (hasDraft(a.id)) "Unsaved changes" else a.label,repeatLabel(a.days)).filter(String::isNotBlank).joinToString("  ·  ")
+        val schedule = repeatLabel(a.days)
+        val name = if (hasDraft(a.id)) "Draft" else a.label.trim()
+        val summary = if (name.isBlank() || name.equals(schedule.trimEnd('s'),true) || name.equals(schedule,true)) schedule
+            else "$name  ·  $schedule"
         val info = stack(title,ui.text(summary,BODY_MEDIUM,singleLine = false,muted = true),gap = 2).apply {
             tag = "Expand ${a.id}"
             contentDescription = "Edit $value, $summary"
@@ -135,12 +132,12 @@ fun ClockActivity.alarms() {
             a.skipDate.isNotEmpty() -> ui.command("Undo skip  ·  " + LocalDate.parse(a.skipDate).format(DateTimeFormatter.ofPattern("EEE, MMM d"))) {
                 store.undoSkip(a.id)
             }
-            a.days != 0 && a == next -> ui.command("Skip next alarm") { store.skip(a.id) }
+            a.days != 0 && a == next -> ui.command("Skip next") { store.skip(a.id) }
             else -> null
         }
         val saved = if (a.id == savedId) {
             savedId = null
-            ui.text(if (a.enabled) "Saved · Rings in " + until(a.next) else "Saved · Alarm is off", BODY_MEDIUM).apply {
+            ui.text("Saved", BODY_MEDIUM).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 postDelayed({ visibility = View.GONE },4000)
             }

@@ -32,13 +32,10 @@ fun ClockActivity.timers() {
     val time = DateFormat.getTimeFormat(this)
     timers.forEachIndexed { index, timer ->
         val ready = !timer.running && (timer.left == timer.duration || timer.left == 0L)
-        val status = when {
-            timer.running -> "Ends ${time.format(Date(timer.wallEnd))}"
-            ready -> "Ready"
-            else -> "Paused"
-        }
-        val duration = countdownText(timer.duration / 1000)
-        val title = timer.label.ifBlank { "$duration timer" }
+        val title = listOfNotNull(
+            timer.label.takeIf { it.isNotBlank() },
+            if (timer.running) "Ends ${time.format(Date(timer.wallEnd))}" else null
+        ).joinToString(" · ")
         val remaining = digits("", if (index == 0) 76 else 46).apply { gravity = Gravity.CENTER }
         val density = resources.displayMetrics.density
         val ink = ui.colors.primary
@@ -68,9 +65,12 @@ fun ClockActivity.timers() {
             },
             ui.command("+1 min") { store.extend(timer.id) }
         )
-        val detail = if (timer.label.isBlank()) status else "$status · $duration"
-        val remove = ui.action(MaterialRoundedIcon.Delete, "Delete $title") { store.delete(timer.id) }
-        add(panel(ui.row(title, detail, remove), remaining, progress, controls))
+        val description = timer.label.ifBlank { countdownText(timer.duration / 1000) }
+        val remove = ui.action(MaterialRoundedIcon.Delete, "Delete timer $description") { store.delete(timer.id) }
+        val readout = if (title.isEmpty()) withEnd(remaining, remove, dp(48)).apply {
+            setPaddingRelative(dp(48), 0, 0, 0)
+        } else stack(withEnd(ui.text(title, NativeTypographyRole.TITLE_MEDIUM), remove, dp(48)), remaining)
+        add(panel(readout, progress, controls))
     }
     add(ui.text("Quick start", NativeTypographyRole.TITLE_MEDIUM), 24)
     presets { store.start(it * 60_000L) }
@@ -80,8 +80,8 @@ fun ClockActivity.addTimer() = page("New timer") { timerEditor() }
 
 private fun ClockActivity.timerEditor() {
     var seconds = 300
-    val name = ui.field("Timer name (optional)")
-    val start = ui.command("Start timer", filled = true) {
+    val name = ui.field("Name (optional)")
+    val start = ui.command("Start", filled = true) {
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(name.windowToken, 0)
         store.start(seconds * 1000L, name.text.toString().trim())
         back()
@@ -95,21 +95,20 @@ private fun ClockActivity.timerEditor() {
         onDurationChanged = { seconds = it }
         onInteractionStart = {
             moving = true
-            start.bind("Start timer", false, ui.colors.buttonPalette)
+            start.bind("Start", false, ui.colors.buttonPalette)
         }
         onInteractionEnd = {
             moving = false
-            start.bind("Start timer", seconds > 0, ui.colors.buttonPalette)
+            start.bind("Start", seconds > 0, ui.colors.buttonPalette)
         }
     }
-    add(panel(ui.text("Hours, minutes, seconds", muted = true), wheel))
+    add(panel(wheel))
     add(name)
     add(start,18)
-    add(ui.text("Presets", NativeTypographyRole.TITLE_MEDIUM), 24)
     presets { minutes ->
         if (moving) return@presets
         seconds = minutes * 60
         wheel.setDurationSeconds(seconds.toDouble())
-        start.bind("Start timer", true, ui.colors.buttonPalette)
+        start.bind("Start", true, ui.colors.buttonPalette)
     }
 }

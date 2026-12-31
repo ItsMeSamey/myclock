@@ -5,10 +5,16 @@ Android 9+ clock using [SmallThingz/ui](https://github.com/SmallThingz/ui). The 
 | Screen | Features |
 | --- | --- |
 | Alarms | Inline editing, swipe to invert days, ten-second delete undo, one-time skip and undo, sound, vibration, snooze from 1 to 60 minutes, missed alerts and lock screen controls |
-| World clock | Search by city or time zone, pin favorites and compare local times across dates |
+| World clock | Tap pins on the offline dotted map, trace routes and compare local times across dates |
 | Timers | Duration wheel, presets, multiple named countdowns, pause, resume, add a minute, repeat and reset |
 | Stopwatch | Live dial, lap history, fastest and slowest splits, pause and share |
 | Widgets | Next alarm and world clocks |
+
+## MyCal
+
+Install [MyCal](https://github.com/ItsMeSamey/mycal) signed with the same certificate. Alarms shows up to three ongoing or upcoming events and their reminder offsets. Tap one to open it. MyCal sends reminders. Clock has no calendar write access or external account.
+
+The map uses public-domain Natural Earth land and IANA zone coordinates. See [credits](app/src/main/assets/map-credit.txt). Fixed offsets have no pin. Daylight shading is approximate.
 
 ## Build
 
