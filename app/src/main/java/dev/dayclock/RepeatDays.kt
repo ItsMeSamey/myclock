@@ -24,15 +24,6 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View
         outlined = false, radiusDp = 0f, horizontalPaddingDp = 0f, minHeightDp = 48f,
         textStyle = NativeTextStyle(14f, weight = 500), selectedTextStyle = NativeTextStyle(14f, weight = 700)
     )
-    val options = listOf(NativeChoice("0","Once"), NativeChoice("127","Daily"),
-        NativeChoice("31","Weekdays"), NativeChoice("96","Weekends"))
-    val presets = NativeSegmentedChoice(this,ui.colors.settingsControls,
-        style.copy(radiusDp=18f, minHeightDp=40f, textSizeSp=12f,
-            textStyle=NativeTextStyle(12f,weight=500),selectedTextStyle=NativeTextStyle(12f,weight=650)),
-        gapDp=0f, maxColumns=4,singleRow=resources.configuration.fontScale <= 1.12f,
-        movingSelectionBackground = true)
-    presets.tag = "Presets"
-    leases.add(presets)
     val chips = days.map { day ->
         NativeChip(this,ui.colors.settingsControls,style).apply {
             tag = day.name
@@ -48,11 +39,9 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View
     fun select(value: Int) {
         mask = value
         chips.forEachIndexed { index, chip -> chip.bindChecked(mask and days[index].bit() != 0) }
-        presets.bind(options,mask.toString())
         summary.setText(if (mask == 0) "Does not repeat" else repeatLabel(mask))
         change(mask)
     }
-    presets.onSelectionRequest = { select(it.toInt()); true }
     chips.forEachIndexed { i, chip ->
         chip.onActivationRequest = { select(mask xor days[i].bit()); true }
     }
@@ -63,55 +52,78 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int) -> Unit): View
             addRow(chip,NativeGroupLayout.LayoutParams(0,dp(50),1f).apply { dividerStart = index > 0 })
         }
     }
-    // NativeChip handles taps, keyboard and accessibility. A drag sets or clears a range.
     val slop = ViewConfiguration.get(this).scaledTouchSlop
     val sweep = object : LinearLayout(this) {
-        var origin = 0
-        var before = 0
-        var downX = 0f
-        var downY = 0f
-        var dragging = false
-        fun index(at: Float): Int {
-            val cell = (at * 7 / width.coerceAtLeast(1)).toInt().coerceIn(0,6)
-            return if (layoutDirection == LAYOUT_DIRECTION_RTL) 6-cell else cell
+        private var downX = 0f
+        private var downY = 0f
+        private var before = 0
+        private var crossed = 0
+        private var cancelled = false
+
+        // Actual chip bounds also handle RTL and uneven column widths.
+        private fun index(x: Float) = chips.indices.minBy { abs(chips[it].left + chips[it].right - 2*(x-strip.left)) }
+
+        private fun cancelTap(e: MotionEvent) {
+            val cancel = MotionEvent.obtain(e)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
         }
+
+        private fun sample(e: MotionEvent, x: Float, y: Float) {
+            if (cancelled) return
+            if (crossed == 0) {
+                val dx = abs(x - downX)
+                val dy = abs(y - downY)
+                if (maxOf(dx,dy) <= slop) return
+                cancelTap(e)
+                if (dy >= dx) {
+                    cancelled = true
+                    parent.requestDisallowInterceptTouchEvent(false)
+                    return
+                }
+            }
+            val start = index(downX)
+            val end = index(x)
+            for (i in minOf(start,end)..maxOf(start,end)) crossed = crossed or days[i].bit()
+        }
+
         override fun dispatchTouchEvent(e: MotionEvent): Boolean {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    dragging = false
                     downX = e.x
                     downY = e.y
-                    origin = index(downX)
                     before = mask
+                    crossed = 0
+                    cancelled = false
+                    parent.requestDisallowInterceptTouchEvent(true)
+                    super.dispatchTouchEvent(e)
+                    return true
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!dragging && abs(e.x-downX) > slop && abs(e.x-downX) > abs(e.y-downY)) {
-                        dragging = true
-                        parent.requestDisallowInterceptTouchEvent(true)
-                        val cancel = MotionEvent.obtain(e)
-                        cancel.action = MotionEvent.ACTION_CANCEL
-                        super.dispatchTouchEvent(cancel)
-                        cancel.recycle()
-                    }
-                    if (dragging) {
-                        val end = index(e.x)
-                        val bits = (minOf(origin,end)..maxOf(origin,end)).sumOf { days[it].bit() }
-                        val value = if (before and days[origin].bit() == 0) before or bits else before and bits.inv()
-                        if (value != mask) {
-                            select(value)
-                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (!cancelled && crossed == 0) cancelTap(e)
+                    if (crossed != 0 && mask != before) select(before)
+                    cancelled = true
+                    parent.requestDisallowInterceptTouchEvent(false)
+                }
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                    if (cancelled) return true
+                    for (i in 0 until e.historySize) sample(e,e.getHistoricalX(i),e.getHistoricalY(i))
+                    sample(e,e.x,e.y)
+                    if (e.actionMasked == MotionEvent.ACTION_UP) parent.requestDisallowInterceptTouchEvent(false)
+                    val value = before xor crossed
+                    if (crossed != 0 && value != mask) {
+                        select(value)
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
                 }
-                MotionEvent.ACTION_CANCEL -> if (dragging) select(before)
             }
-            return dragging || super.dispatchTouchEvent(e)
+            return cancelled || crossed != 0 || super.dispatchTouchEvent(e)
         }
     }
     sweep.tag = "Week"
     sweep.addView(strip,-1,-2)
     select(initial)
-    if (compact) return stack(sweep,presets,gap=2)
-    return stack(withEnd(ui.text("Repeat",NativeTypographyRole.TITLE_MEDIUM),summary),
-        sweep,presets,gap=10)
+    if (compact) return sweep
+    return stack(withEnd(ui.text("Repeat",NativeTypographyRole.TITLE_MEDIUM),summary),sweep,gap=10)
 }

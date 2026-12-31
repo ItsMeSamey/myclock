@@ -13,6 +13,7 @@ import java.time.ZoneId
 
 private const val FIRE = "dev.dayclock.FIRE"
 internal const val SNOOZE = "dev.dayclock.SNOOZE"
+internal const val REPEAT_TIMER = "dev.dayclock.REPEAT_TIMER"
 internal const val DISMISS = "dev.dayclock.DISMISS"
 private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
@@ -242,10 +243,14 @@ class ClockReceiver : BroadcastReceiver() {
         val store = ClockStore(context)
         when (intent.action) {
             FIRE -> store.fire()
-            SNOOZE, DISMISS -> {
+            SNOOZE, REPEAT_TIMER, DISMISS -> {
                 val id = intent.data?.lastPathSegment ?: return
                 if (store.alerts[id] != intent.getLongExtra("at", -1)) return
-                if (intent.action == SNOOZE) store.snooze(id) else store.dismiss(id)
+                when (intent.action) {
+                    SNOOZE -> store.snooze(id)
+                    REPEAT_TIMER -> if (store.timers.any { it.id == id }) store.resume(id)
+                    else -> store.dismiss(id)
+                }
             }
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> store.reconcile(true)
             else -> store.reconcile()

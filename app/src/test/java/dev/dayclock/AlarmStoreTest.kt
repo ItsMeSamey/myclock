@@ -9,6 +9,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -171,5 +173,61 @@ class AlarmStoreTest {
         assertFalse(cancelled.enabled)
         assertFalse(cancelled.snoozed)
         assertEquals(0L, cancelled.next)
+    }
+
+    @Test fun wakeAlarmPreemptsTimerAndRestoresItsOriginalDeadline() {
+        val store = openStore()
+        val alarm = Alarm()
+        store.saveEdit(alarm)
+        store.start(1000)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        now += 1000
+        store.fire()
+        val timer = store.timers.single()
+        val firedAt = now
+        assertEquals(timer.id, store.alerts.audibleAlert(store.alarms)?.key)
+        now += 59000
+        store.fire()
+        assertEquals(alarm.id, store.alerts.audibleAlert(store.alarms)?.key)
+        assertEquals(timer.id, store.alerts.keys.first())
+        store.dismiss(alarm.id)
+        assertEquals(timer.id, store.alerts.audibleAlert(store.alarms)?.key)
+        assertEquals(firedAt, store.alerts[timer.id])
+    }
+
+    @Test fun timerExpiresIndependentlyDuringWakeAlarm() {
+        val store = openStore()
+        val alarm = Alarm()
+        store.saveEdit(alarm)
+        store.start(1000)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        now += 1000
+        store.fire()
+        val timer = store.timers.single()
+        val firedAt = now
+        now += 59000
+        store.fire()
+        now = firedAt + RING_LIMIT
+        store.timeout(timer.id, firedAt)
+        assertEquals(listOf(alarm.id), store.ringing)
+        assertEquals(alarm.id, store.alerts.audibleAlert(store.alarms)?.key)
+    }
+
+    @Test fun repeatActionUsesOriginalTimerDurationAndRejectsStaleEvents() {
+        val store = openStore()
+        store.start(30000)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(30))
+        now += 30000
+        store.fire()
+        val id = store.timers.single().id
+        val repeat = Intent(REPEAT_TIMER, Uri.parse("clock://alert/$now/$id")).putExtra("at", now)
+        ClockReceiver().onReceive(app, repeat)
+        assertTrue(store.ringing.isEmpty())
+        assertEquals(30000L, store.timers.single().left)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(30))
+        now = store.timers.single().wallEnd
+        store.fire()
+        ClockReceiver().onReceive(app, repeat)
+        assertEquals(listOf(id), store.ringing)
     }
 }

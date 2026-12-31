@@ -73,7 +73,8 @@ private fun Context.ringNotification(store: ClockStore, id: String, fallback: Bo
         }
         .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
         .setContentIntent(open).setFullScreenIntent(open, true).setOngoing(true).setTimeoutAfter(if (fallback) RING_LIMIT else 0L)
-        .addAction(action(SNOOZE, "Snooze $minutes min")).addAction(action(DISMISS, "Dismiss")).build()
+        .addAction(if (timer == null) action(SNOOZE, "Snooze $minutes min") else action(REPEAT_TIMER, "Repeat timer"))
+        .addAction(action(DISMISS, "Dismiss")).build()
 }
 
 // Recover the persisted age once, then ignore wall-clock adjustments during playback.
@@ -83,6 +84,10 @@ internal class RingRamp(firedAt: Long, now: Long, private val started: Long, pri
     fun gain(elapsed: Long) = if (timer) 1f
         else ((age + (elapsed - started).coerceAtLeast(0)) / 60_000f).coerceAtMost(1f)
 }
+
+// A timer must not mask a wake alarm. Preemption never changes the original deadlines.
+internal fun Map<String, Long>.audibleAlert(alarms: List<Alarm>): Map.Entry<String, Long>? =
+    entries.firstOrNull { alert -> alarms.any { it.id == alert.key } } ?: entries.firstOrNull()
 
 class RingService : Service() {
     companion object {
@@ -100,6 +105,7 @@ class RingService : Service() {
     private var sound: Ringtone? = null
     private var beeper: ToneGenerator? = null
     @Volatile private var current: Map.Entry<String, Long>? = null
+    private var expiring: Map.Entry<String, Long>? = null
     private var count = 0
 
     override fun onCreate() {
@@ -117,7 +123,15 @@ class RingService : Service() {
 
     private fun update() {
         val alerts = store.alerts
-        val alert = alerts.entries.firstOrNull() ?: return stopSelf()
+        val alarms = store.alarms
+        val alert = alerts.audibleAlert(alarms) ?: return stopSelf()
+        val oldest = alerts.entries.first()
+        if (expiring != oldest) {
+            expiring = oldest
+            handler.removeCallbacksAndMessages(null)
+            val remaining = (oldest.value + RING_LIMIT - System.currentTimeMillis()).coerceIn(0L, RING_LIMIT)
+            handler.postDelayed({ store.timeout(oldest.key, oldest.value) }, remaining)
+        }
         val id = alert.key
         if (current != alert || count != alerts.size) {
             count = alerts.size
@@ -126,10 +140,8 @@ class RingService : Service() {
         if (current == alert) return
         current = alert
         wake.acquire(RING_LIMIT + 5000)
-        handler.removeCallbacksAndMessages(null)
-        val alarm = store.alarms.find { it.id == id }
+        val alarm = alarms.find { it.id == id }
         val ramp = RingRamp(alert.value, System.currentTimeMillis(), SystemClock.elapsedRealtime(), alarm == null)
-        handler.postDelayed({ store.timeout(id, alert.value) }, ramp.remaining)
         if (ramp.remaining == 0L) return
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()

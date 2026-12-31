@@ -47,7 +47,7 @@ class RingActivity : Activity() {
         }
         if (alerts.size == 1) body.addView(android.widget.ImageView(this).apply { setImageDrawable(Dial(ui.colors).apply { this.time = java.time.Instant.ofEpochMilli(alerts.values.first()).atZone(java.time.ZoneId.systemDefault()).toLocalTime() }) },dp(150),dp(150))
         if (alerts.size > 1) body.addView(ui.text("${alerts.size} alerts", NativeTypographyRole.TITLE_MEDIUM))
-        for ((id, at) in alerts) {
+        for ((id, at) in alerts.entries.sortedBy { it.key in timers }) {
             val timer = timers[id]
             val label = timer?.label ?: alarms[id]?.label.orEmpty()
             val kind = if (timer == null) "Alarm" else "Timer finished"

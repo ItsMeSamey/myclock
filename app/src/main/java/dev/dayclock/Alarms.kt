@@ -71,6 +71,7 @@ fun ClockActivity.alarms() {
     val next = all.filter { it.enabled }.minByOrNull { it.next }
     val draft = editing
     if (draft != null && all.none { it.id == draft.id }) addEditor(draft,null)
+    if (hasDraft("")) add(ui.command("Resume unsaved alarm") { editAlarm(animate=true) },8)
     if (all.isEmpty() && draft != null) return
     if (all.isEmpty()) {
         val dial = Dial(ui.colors)
@@ -107,7 +108,7 @@ fun ClockActivity.alarms() {
         }
         val value = time(a)
         val title = digits(value,39,!a.enabled)
-        val summary = listOf(a.label,repeatLabel(a.days)).filter(String::isNotBlank).joinToString("  ·  ")
+        val summary = listOf(if (hasDraft(a.id)) "Unsaved changes" else a.label,repeatLabel(a.days)).filter(String::isNotBlank).joinToString("  ·  ")
         val info = stack(title,ui.text(summary,BODY_MEDIUM,singleLine = false,muted = true),gap = 2).apply {
             tag = "Expand ${a.id}"
             contentDescription = "Edit $value, $summary"

@@ -52,17 +52,14 @@ class InlineEditorTest {
         }
     }
 
-    @Test fun dragPresetsAndCancel() {
+    @Test fun invertWeekdaysAndCancel() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
             val a = c.get()
             val alarm = Alarm(days=31)
             a.store.save(alarm)
             a.tap("Expand ${alarm.id}")
             val editor = a.expandedCard!!
-            val choices = editor.findViewWithTag<NativeSegmentedChoice>("Presets")
-            choices.choiceView("96")!!.performClick()
-            assertEquals(96,a.editing!!.days)
-            choices.choiceView("0")!!.performClick()
+            assertNull(editor.findViewWithTag<View>("Presets"))
             val week = editor.findViewWithTag<View>("Week")
             fun touch(action: Int, day: Int) {
                 val e = MotionEvent.obtain(0,10,action,week.width * (day+.5f)/7,week.height/2f,0)
@@ -71,10 +68,10 @@ class InlineEditorTest {
             }
             touch(MotionEvent.ACTION_DOWN,1)
             touch(MotionEvent.ACTION_MOVE,5)
-            assertEquals(31,a.editing!!.days)
+            assertEquals(0,a.editing!!.days)
             touch(MotionEvent.ACTION_MOVE,3)
             touch(MotionEvent.ACTION_UP,3)
-            assertEquals(7,a.editing!!.days)
+            assertEquals(0,a.editing!!.days)
             a.tap("Cancel")
             assertNull(a.expandedCard)
             assertEquals(31,a.store.alarms.single().days)
@@ -94,6 +91,28 @@ class InlineEditorTest {
             val rect = android.graphics.Rect()
             assertTrue(save.getGlobalVisibleRect(rect))
             assertEquals(save.height,rect.height())
+        }
+    }
+
+    @Test fun switchingCardsPreservesPendingTimeAndDaysUntilCancelled() {
+        Robolectric.buildActivity(ClockActivity::class.java).setup().use { c ->
+            val a = c.get()
+            val first = Alarm(days=31)
+            val second = Alarm(hour=9)
+            a.store.save(first)
+            a.store.save(second)
+            a.tap("Expand ${first.id}")
+            a.expandedCard!!.findViewWithTag<EditText>("Minute").setText("78")
+            a.tap("SATURDAY")
+            a.tap("Expand ${second.id}")
+            assertTrue(a.hasDraft(first.id))
+            a.tap("Expand ${first.id}")
+            assertEquals("78",a.expandedCard!!.findViewWithTag<EditText>("Minute").text.toString())
+            assertEquals(63,a.editing!!.days)
+            assertFalse(a.expandedCard!!.findViewWithTag<View>("Save").isEnabled)
+            a.tap("Cancel")
+            assertFalse(a.hasDraft(first.id))
+            assertEquals(31,a.store.alarms.first().days)
         }
     }
 

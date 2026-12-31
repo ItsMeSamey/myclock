@@ -19,6 +19,7 @@ import kotlin.math.roundToInt
 class ClockActivity : ComponentActivity() {
     val store by lazy { ClockStore(this) }
     var editing: Alarm? = null
+    var pendingTime: Array<String>? = null
     lateinit var ui: ScreenControls
         private set
     lateinit var body: LinearLayout
@@ -32,6 +33,8 @@ class ClockActivity : ComponentActivity() {
     var savedId: String? = null
     var deleted: Alarm? = null
     var undoUntil = 0L
+    private var drafts = Bundle()
+    fun hasDraft(id: String) = drafts.containsKey(id)
     private var returnOffset = 0
 
     fun editAlarm(original: Alarm? = null, animate: Boolean = false) {
@@ -40,13 +43,29 @@ class ClockActivity : ComponentActivity() {
             tab = 0
         }
         if (editing == null) returnOffset = scroller?.scrollY ?: 0
-        editing = original ?: Alarm()
+        editing?.let { current ->
+            hideKeyboard()
+            val live = store.alarms.find { it.id == current.id }
+            if (current != (live ?: Alarm(id=current.id)) || pendingTime != null) {
+                drafts.putBundle(live?.id.orEmpty(), Bundle().apply {
+                    putSerializable("alarm",current)
+                    putStringArray("time",pendingTime)
+                })
+            }
+        }
+        val key = original?.id.orEmpty()
+        val saved = drafts.getBundle(key)
+        drafts.remove(key)
+        pendingTime = saved?.getStringArray("time")
+        @Suppress("DEPRECATION")
+        editing = saved?.getSerializable("alarm") as? Alarm ?: original ?: Alarm()
         animateEditor = animate
         render()
     }
 
     fun finishEdit() {
         hideKeyboard()
+        pendingTime = null
         editing = null
         offsets[0] = returnOffset
         scroller?.scrollTo(0,returnOffset)
@@ -88,6 +107,8 @@ class ClockActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         deleted = state?.getSerializable("deleted") as? Alarm
         undoUntil = state?.getLong("undoUntil") ?: 0L
+        drafts = state?.getBundle("drafts") ?: Bundle()
+        pendingTime = state?.getStringArray("pendingTime")
         @Suppress("DEPRECATION")
         val draft = state?.getSerializable("alarmDraft") as? Alarm ?: return
         editing = draft
@@ -95,6 +116,8 @@ class ClockActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
+        outState.putBundle("drafts",drafts)
+        outState.putStringArray("pendingTime",pendingTime)
         deleted?.let { outState.putSerializable("deleted",it); outState.putLong("undoUntil",undoUntil) }
         editing?.let { outState.putSerializable("alarmDraft", it) }
         super.onSaveInstanceState(outState)

@@ -4,7 +4,7 @@ Android 9+ clock using [SmallThingz/ui](https://github.com/SmallThingz/ui). The 
 
 | Screen | Features |
 | --- | --- |
-| Alarms | Inline editing, repeat presets, drag to select days, ten-second delete undo, one-time skip and undo, sound, vibration, snooze from 1 to 60 minutes, missed alerts and lock screen controls |
+| Alarms | Inline editing, swipe to invert days, ten-second delete undo, one-time skip and undo, sound, vibration, snooze from 1 to 60 minutes, missed alerts and lock screen controls |
 | World clock | Search by city or time zone, pin favorites and compare local times across dates |
 | Timers | Duration wheel, presets, multiple named countdowns, pause, resume, add a minute, repeat and reset |
 | Stopwatch | Live dial, lap history, fastest and slowest splits, pause and share |
@@ -25,8 +25,8 @@ Find APKs in `app/build/outputs/apk/`. The release build uses R8 and needs your 
 
 ## Alarm behavior
 
-- Tap the time or arrow to expand an alarm. Tap individual days or drag across consecutive days. Save keeps an off alarm off.
-- Alarms fade from silent to the system alarm volume over 60 seconds, then ring for nine more minutes. Timers sound immediately. If Android blocks the foreground service, the backup notification uses its channel sound without the fade.
+- Tap the time or arrow to expand an alarm. Tap a day to toggle it. Swipe to flip each day crossed once, even when you double back. Clear all days for a one-time alarm. Save keeps an off alarm off.
+- Alarms fade from silent to the system alarm volume over 60 seconds, then ring for nine more minutes. Timers sound immediately. If both ring together, the wake alarm takes priority. The timer keeps its own deadline. If Android blocks the foreground service, the backup notification uses its channel sound without the fade.
 - Colors use the SmallThingz Material 3 scheme with dynamic colors on Android 12 and later.
 - Open the gear on Alarms to check notifications, exact scheduling, volume and lock screen permissions. Use the 15-second test with the screen locked. Android may delay alarms if exact scheduling is disabled.
 - The app schedules the earliest deadline with AlarmManager. It keeps alarm and timer records in device-protected storage so alarms can ring before unlock.

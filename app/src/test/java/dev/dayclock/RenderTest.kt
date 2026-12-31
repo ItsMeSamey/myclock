@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.view.MotionEvent
 import android.view.View.MeasureSpec
 import org.junit.Assert.*
 import org.junit.Test
@@ -18,12 +19,12 @@ import java.io.File
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
+@Config(sdk = [36], qualifiers = "en-rUS-w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RenderTest {
     @Test fun light() = preview("light",NativeThemeMode.LIGHT)
     @Test fun dark() = preview("dark",NativeThemeMode.DARK)
-    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test @Config(qualifiers = "en-rUS-w320dp-h640dp-xhdpi")
     fun compact() = preview("compact",NativeThemeMode.LIGHT,640,1280)
 
     private fun preview(name: String, mode: NativeThemeMode, w: Int = 780, h: Int = 1688) {
@@ -53,6 +54,18 @@ class RenderTest {
             a.editAlarm(a.store.alarms.first())
             capture(a.window.decorView,4)
             assertTrue(a.expandedCard!!.isShown)
+            val week = a.expandedCard!!.findViewWithTag<View>("Week")
+            fun touch(action: Int, day: Int) {
+                val event = MotionEvent.obtain(0,10,action,week.width*(day+.5f)/7,week.height/2f,0)
+                week.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            touch(MotionEvent.ACTION_DOWN,3)
+            touch(MotionEvent.ACTION_MOVE,5)
+            touch(MotionEvent.ACTION_UP,6)
+            assertEquals(35,a.editing!!.days)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+            capture(a.window.decorView,9)
             a.expandedCard!!.findViewWithTag<View>("Delete").performClick()
             capture(a.window.decorView,8)
             a.window.decorView.findViewWithTag<View>("Undo").performClick()

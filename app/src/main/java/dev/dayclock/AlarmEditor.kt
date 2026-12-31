@@ -4,7 +4,6 @@ import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.SystemClock
-import android.text.InputFilter
 import android.text.InputType
 import android.text.format.DateFormat
 import android.view.Gravity
@@ -43,8 +42,10 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
     var draft = initial
     val compact = resources.configuration.screenHeightDp < 740
     val full = DateFormat.is24HourFormat(this)
-    var period = draft.hour / 12
+    val pending = pendingTime
+    var period = pending?.get(2)?.toInt() ?: (draft.hour / 12)
     val hint = NativeText(this,ui.colors.settingsControls,NativeTextStyle(14f,weight=500),NativeTextRole.MUTED).apply {
+        tag = "Time hint"
         gravity = Gravity.CENTER
         setPadding(dp(8),0,dp(8),dp(if (compact) 8 else 14))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -56,34 +57,52 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
         applyStyle(NativeTextFieldStyle(horizontalPaddingDp=0f,verticalPaddingDp=0f,
             textStyle=numbers,outlined=false,filled=false))
         gravity = if (name == "Hour") Gravity.END or Gravity.CENTER_VERTICAL else Gravity.START or Gravity.CENTER_VERTICAL
-        inputType = InputType.TYPE_CLASS_NUMBER
+        setRawInputType(InputType.TYPE_CLASS_NUMBER)
         setHorizontallyScrolling(false)
+        filters = arrayOf(android.text.InputFilter.LengthFilter(3))
         fontFeatureSettings = "tnum"
         maxLines = 1
-        filters = arrayOf(InputFilter.LengthFilter(2))
+        id = View.generateViewId()
         setText("%02d".format(value))
         setSelectAllOnFocus(true)
         tag = name
     }
     val hour = field("Hour",if (full) draft.hour else (draft.hour + 11) % 12 + 1)
     val minute = field("Minute",draft.minute)
+    if (pending != null) {
+        hour.setText(pending[0])
+        minute.setText(pending[1])
+    }
+    val hours = if (full) 0..23 else 1..12
+    fun CharSequence?.number(range: IntRange): Int? {
+        if (this == null || length !in 1..2 || !all { it.isDigit() }) return null
+        return toString().toIntOrNull()?.takeIf { it in range }
+    }
+    fun readTime(): Alarm? {
+        val h = hour.text.number(hours) ?: return null
+        val m = minute.text.number(0..59) ?: return null
+        return draft.copy(hour = if (full) h else h % 12 + period * 12, minute = m)
+    }
     val save = ui.command("Save",true) {
+        draft = readTime() ?: return@command
         finishEdit()
         savedId = draft.id
         store.saveEdit(draft.copy(label=draft.label.trim()))
     }.apply { tag = "Save" }
     fun update() {
-        val h = hour.text.toString().toIntOrNull()
-        val m = minute.text.toString().toIntOrNull()
-        val valid = h != null && h in (if (full) 0..23 else 1..12) && m != null && m in 0..59
-        if (save.isEnabled != valid) save.bind("Save",valid,ui.colors.buttonPalette)
-        if (!valid) {
-            hint.text = if (h == null || h !in (if (full) 0..23 else 1..12))
+        val value = readTime()
+        if (save.isEnabled != (value != null)) save.bind("Save",value != null,ui.colors.buttonPalette)
+        if (value == null) {
+            pendingTime = arrayOf(hour.text.toString(), minute.text.toString(), period.toString())
+            editing = draft
+            val warning = if (hour.text.number(hours) == null)
                 if (full) "Hour must be 00 to 23" else "Hour must be 1 to 12"
             else "Minutes must be 00 to 59"
+            if (hint.text.toString() != warning) hint.text = warning
             return
         }
-        draft = draft.copy(hour = if (full) h else h % 12 + period * 12, minute = m)
+        pendingTime = null
+        draft = value
         editing = draft
         val preview = store.previewEdit(draft)
         val label = when {
@@ -94,13 +113,28 @@ fun ClockActivity.addEditor(initial: Alarm, original: Alarm?) {
         if (hint.text.toString() != label) hint.text = label
     }
     hour.imeOptions = EditorInfo.IME_ACTION_NEXT
+    hour.nextFocusForwardId = minute.id
     minute.imeOptions = EditorInfo.IME_ACTION_DONE
+    fun focusTime() {
+        val target = if (hour.text.number(hours) == null) hour else minute
+        target.requestFocus()
+        target.selectAll()
+    }
+    hour.setOnEditorActionListener { _, action, _ ->
+        if (action != EditorInfo.IME_ACTION_NEXT) false else {
+            focusTime()
+            true
+        }
+    }
+    minute.setOnEditorActionListener { _, action, _ ->
+        if (action != EditorInfo.IME_ACTION_DONE) false else {
+            if (readTime() == null) focusTime() else hideKeyboard()
+            true
+        }
+    }
     hour.doAfterTextChanged {
         update()
-        if (it?.length == 2 && hour.hasFocus() && it.toString().toIntOrNull() in (if (full) 0..23 else 1..12)) {
-            minute.requestFocus()
-            minute.selectAll()
-        }
+        if (hour.hasFocus() && it?.length == 2 && it.number(hours) != null) focusTime()
     }
     minute.doAfterTextChanged { update() }
     val clock = LinearLayout(this).apply {
