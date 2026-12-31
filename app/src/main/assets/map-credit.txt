@@ -8,5 +8,5 @@ Representative city coordinates and aliases from IANA Time Zone Database
 approximate city centres. Pins show cities, not a device location.
 https://www.iana.org/time-zones
 
-Solar position uses the NOAA approximate fractional-year equations.
-https://gml.noaa.gov/grad/solcalc/solareqns.PDF
+Solar coordinates use the US Naval Observatory approximation.
+https://aa.usno.navy.mil/faq/sun_approx

@@ -37,7 +37,7 @@ internal data class CalendarEntry(val id: String, val title: String, val start: 
 
     fun intent() = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         .setClassName(CALENDAR, "$CALENDAR.MainActivity")
-        .putExtra("eventId", id).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra("eventId", id).putExtra("occurrenceStart", start).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 }
 
 internal fun Cursor.upcomingEntries(now: Long): List<CalendarEntry> = buildList {

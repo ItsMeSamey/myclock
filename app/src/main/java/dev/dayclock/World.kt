@@ -9,9 +9,9 @@ import androidx.core.widget.doAfterTextChanged
 import smallthingz.ui.icons.MaterialRoundedIcon as Icon
 import smallthingz.ui.icons.MaterialRoundedIconDrawable
 import smallthingz.ui.components.NativeMenuAction
-import smallthingz.ui.components.NativeSlider
 import androidx.lifecycle.lifecycleScope
-import android.widget.SeekBar
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import smallthingz.ui.text.NativeTypographyRole as Role
 import java.time.ZoneId
@@ -37,12 +37,7 @@ private fun ClockActivity.saveZones(zones: List<String>) {
 }
 
 private fun ZonedDateTime.difference(local: ZonedDateTime): String {
-    val day = when (toLocalDate().toEpochDay() - local.toLocalDate().toEpochDay()) {
-        -1L -> " · Yesterday"
-        0L -> ""
-        1L -> " · Tomorrow"
-        else -> " · " + format(DateTimeFormatter.ofPattern("MMM d"))
-    }
+    val day = if (toLocalDate() == local.toLocalDate()) "" else " · " + format(DateTimeFormatter.ofPattern("EEE"))
     val minutes = (offset.totalSeconds - local.offset.totalSeconds) / 60
     if (minutes == 0) return "Same time"
     val remainder = abs(minutes) % 60
@@ -53,101 +48,171 @@ private fun ZonedDateTime.difference(local: ZonedDateTime): String {
 private fun Context.clockFormat() =
     DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a")
 
+private fun cityPages(zones: List<String>, wide: Boolean): List<List<String>> {
+    val count = when {
+        zones.size <= 3 -> 1
+        wide && zones.size % 3 == 1 -> zones.size / 3
+        else -> (zones.size + 2) / 3
+    }
+    var start = 0
+    return List(count) { i ->
+        val length = zones.size / count + if (i < zones.size % count) 1 else 0
+        zones.subList(start, start + length).also { start += length }
+    }
+}
+
+private class CityStrip(context: Context, val turn: (Int) -> Unit) : LinearLayout(context) {
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var dragging = false
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x
+                downY = e.y
+                dragging = false
+            }
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                val dx = abs(e.x - downX)
+                if (dx > slop && dx > abs(e.y - downY)) {
+                    parent.requestDisallowInterceptTouchEvent(true)
+                    dragging = true
+                }
+            }
+        }
+        if (e.actionMasked == MotionEvent.ACTION_UP && dragging) {
+            val cancel = MotionEvent.obtain(e)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+            if (abs(e.x - downX) > slop * 3) {
+                val next = (e.x < downX) != (layoutDirection == LAYOUT_DIRECTION_RTL)
+                turn(if (next) 1 else -1)
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent) = dragging
+    override fun onTouchEvent(e: MotionEvent) = true
+}
+
 fun ClockActivity.world() {
     val zones = worldZones()
     val time = clockFormat()
     val date = DateTimeFormatter.ofPattern("EEE, MMM d")
-    val localTime = digits("", 56)
+    val localTime = digits("", 44)
     val localDate = ui.text("", Role.BODY_MEDIUM, muted = true)
-    val action = if (zones.isEmpty()) ui.command("Add city", true) { addCity() }
-        else tonal("Compare") { page("Compare times") { compare(zones) } }
-    add(withEnd(stack(localTime, localDate, gap = 0), action), 0)
+    add(stack(localTime, localDate, gap = 0), 0)
     val map = WorldMap(this, ui.colors, zones)
-    add(ui.group(map))
-    val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    add(list, 4)
-    val cards = zones.map { id ->
-        val zone = ZoneId.of(id.zoneId())
-        val clock = ui.text("", Role.HEADLINE_SMALL)
-        lateinit var more: View
-        more = ui.action(Icon.MoreVert, "Options for ${id.city()}") {
-            ui.menu(more, lifecycleScope,
-                NativeMenuAction("Move to top", Icon.Forward, enabled = id != zones.first()) {
-                    saveZones(listOf(id) + (zones - id))
-                    render()
-                },
-                NativeMenuAction("Remove city", Icon.Delete) {
-                    saveZones(zones - id)
-                    render()
-                })
-        }
-        val row = ui.row(id.city(), accessory = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(clock)
-            addView(more, dp(48), dp(48))
-        }) { map.select(id) }
-        val card = ui.group(row)
-        list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        fun update(local: ZonedDateTime) {
-            val now = local.withZoneSameInstant(zone)
-            val glyph = if (map.daylight(id) ?: (now.hour in 6..17)) Icon.LightMode else Icon.DarkMode
-            val active = id == map.selected
-            val tint = if (active) ui.colors.primary else ui.colors.onSurfaceVariant
-            val icon = MaterialRoundedIconDrawable(glyph, resources.displayMetrics.density, tint)
-            row.bind(id.city(), now.difference(local), icon, onClick = { map.select(id) })
-            clock.setText(time.format(now))
-            clock.setTextColor(if (active) ui.colors.primary else ui.colors.onSurface)
-            if (active) map.contentDescription = "World map, ${id.city()}, ${time.format(now)}"
-        }
-        ::update
-    }
-    map.onSelect = {
-        val now = ZonedDateTime.now()
-        cards.forEach { it(now) }
-    }
-    tick(60_000) {
+    add(map, 8)
+    val pages = cityPages(zones, resources.configuration.screenWidthDp >= 440)
+    val pageNumber = ui.text("", Role.LABEL_LARGE, muted = true)
+    var index = 0
+    val updates = mutableListOf<(ZonedDateTime) -> Unit>()
+    fun updateClocks() {
         val local = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)
-        localTime.text = time.format(local)
+        localTime.text = time.format(local).clockFace()
         localDate.setText(date.format(local))
-        map.illuminate(local)
-        cards.forEach { it(local) }
+        updates.forEach { it(local) }
     }
-}
+    fun turn(step: Int) {
+        if (pages.size < 2) return
+        val page = pages[Math.floorMod(index + step, pages.size)]
+        val pin = page.firstOrNull { map.daylight(it) != null }
+        if (pin == null) map.onSelect(page.first()) else map.select(pin)
+    }
+    val strip = CityStrip(this, ::turn)
+    if (zones.isNotEmpty()) add(strip, 12)
+    if (pages.size > 1) {
+        fun arrow(label: String, step: Int) = ui.action(Icon.ArrowBack, label) { turn(step) }.apply {
+            accessibilityAction.tag = label
+            if (step > 0) rotation = 180f
+        }
+        add(LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            addView(arrow("Previous cities", -1), dp(48), dp(48))
+            addView(pageNumber)
+            addView(arrow("Next cities", 1), dp(48), dp(48))
+        }, 0)
+    }
 
-private fun ClockActivity.compare(zones: List<String>) {
-    val time = clockFormat()
-    val date = DateTimeFormatter.ofPattern("EEE, MMM d")
-    val now = ZonedDateTime.now()
-    var day = now.toLocalDate()
-    val localTime = digits("", 52)
-    val localDate = ui.text("", Role.TITLE_MEDIUM, muted = true)
-    val rows = zones.map { ZoneId.of(it.zoneId()) to ui.row(it.city()) }
-    val slider = NativeSlider(this, ui.colors.pageControls).apply {
-        contentDescription = "Local time in 15 minute steps"
-        max = 95
-        progress = now.toLocalTime().toSecondOfDay() / 900
-    }
-    fun show() {
-        val local = day.atTime(slider.progress / 4, slider.progress % 4 * 15).atZone(ZoneId.systemDefault())
-        localTime.text = time.format(local)
-        localDate.setText(date.format(local))
-        rows.forEachIndexed { i, (zone, row) ->
-            val there = local.withZoneSameInstant(zone)
-            row.bind(zones[i].city(), date.format(there), value = time.format(there))
+    fun showPage(target: Int) {
+        strip.removeAllViews()
+        updates.clear()
+        index = target
+        pageNumber.setText("  ${index + 1} / ${pages.size}  ")
+        for (id in pages[index]) {
+            val zone = ZoneId.of(id.zoneId())
+            val city = digits(id.city(), 17).apply {
+                gravity = Gravity.CENTER
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            val clock = digits("", 31).apply { gravity = Gravity.CENTER; setPadding(dp(5),0,dp(5),0) }
+            val offset = digits("", 15, true).apply { gravity = Gravity.CENTER }
+            lateinit var more: View
+            fun options() {
+                ui.menu(more, lifecycleScope,
+                    NativeMenuAction("Move to front", Icon.Forward, enabled = id != zones.first()) {
+                        saveZones(listOf(id) + (zones - id))
+                        render()
+                    },
+                    NativeMenuAction("Remove city", Icon.Delete) {
+                        saveZones(zones - id)
+                        render()
+                    })
+            }
+            more = ui.action(Icon.MoreVert, "Options for ${id.city()}", click = ::options)
+            val face = stack(city, clock, offset, gap = 2).apply {
+                tag = "Clock $id"
+                isFocusable = true
+                setOnClickListener { if (map.daylight(id) != null) map.select(id) else options() }
+                setOnLongClickListener { options(); true }
+            }
+            offset.layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            strip.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(face, -1, -2)
+                addView(more, dp(48), dp(48))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            updates.add { local ->
+                val now = local.withZoneSameInstant(zone)
+                val active = id == map.selected
+                val formatted = time.format(now)
+                face.isSelected = active
+                clock.text = formatted.clockFace()
+                clock.setTextColor(if (active) ui.colors.primary else ui.colors.onSurface)
+                val delta = now.difference(local)
+                offset.text = delta
+                val glyph = if (map.daylight(id) ?: (now.hour in 6..17)) Icon.LightMode else Icon.DarkMode
+                val icon = MaterialRoundedIconDrawable(glyph, resources.displayMetrics.density, ui.colors.muted)
+                icon.setBounds(0, 0, dp(15), dp(15))
+                offset.compoundDrawablePadding = dp(4)
+                offset.setCompoundDrawablesRelative(icon, null, null, null)
+                face.contentDescription = "${id.city()}, $formatted, $delta"
+                if (active) map.contentDescription = "World map, ${id.city()}, $formatted"
+            }
         }
     }
-    slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) = show()
-        override fun onStartTrackingTouch(bar: SeekBar) {}
-        override fun onStopTrackingTouch(bar: SeekBar) {}
-    })
-    add(panel(localDate, localTime, slider, line(
-        ui.command("Prev day") { day = day.minusDays(1); show() },
-        ui.command("Today") { day = java.time.LocalDate.now(); show() },
-        ui.command("Next day") { day = day.plusDays(1); show() }
-    )))
-    add(ui.group(*rows.map { it.second }.toTypedArray()))
-    show()
+    map.onSelect = { id ->
+        val target = pages.indexOfFirst { id in it }
+        if (target >= 0 && index != target) {
+            val direction = if (target > index) 1 else -1
+            showPage(target)
+            strip.translationX = direction * dp(32).toFloat()
+            strip.animate().translationX(0f).setDuration(180).start()
+        }
+        updateClocks()
+    }
+    showPage(0)
+    tick(60_000) {
+        map.illuminate(ZonedDateTime.now())
+        updateClocks()
+    }
 }
 
 // Optional suffix preserves the chosen name when cities share an IANA zone.

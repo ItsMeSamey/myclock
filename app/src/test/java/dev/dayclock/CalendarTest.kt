@@ -26,6 +26,7 @@ class CalendarTest {
         val open = events.first().intent()
         assertEquals("dev.mycal.MainActivity", open.component?.className)
         assertEquals("id1", open.getStringExtra("eventId"))
+        assertEquals(90L,open.getLongExtra("occurrenceStart",-1))
     }
 
     @Test fun reminderLabelsDistinguishSilentFromAtStart() {

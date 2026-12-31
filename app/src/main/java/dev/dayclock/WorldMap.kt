@@ -10,7 +10,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import androidx.core.graphics.ColorUtils
 import smallthingz.ui.components.NativeColorScheme
-import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import kotlin.math.*
 
@@ -27,12 +26,12 @@ private data class Pin(val id: String, val lat: Double, val lon: Double) {
     val position = point(lat, lon)
 }
 
-// Orthographic basis in Earth-fixed coordinates. Roll shows the axial tilt.
-private class Camera(latitude: Double, longitude: Double) {
+// Orthographic view with orbital north projected onto the screen's vertical axis.
+private class Camera(latitude: Double, longitude: Double, pole: Vec) {
     val front = point(latitude, longitude)
     private val east = point(0.0, longitude + PI/2)
     private val north = point(latitude + PI/2, longitude)
-    private val tilt = 23.44 * DEG
+    private val tilt = atan2(-(pole dot east), pole dot north)
     val right = east * cos(tilt) + north * sin(tilt)
     val up = north * cos(tilt) + east * -sin(tilt)
 }
@@ -53,15 +52,22 @@ private class Atlas(context: Context) {
     }
 }
 
-// NOAA equation of time and declination, including seasonal axial inclination.
-private fun sun(now: ZonedDateTime): Vec {
-    val utc = now.withZoneSameInstant(ZoneOffset.UTC)
-    val minutes = utc.toLocalTime().toSecondOfDay()/60.0
-    val g = 2*PI/utc.toLocalDate().lengthOfYear() * (utc.dayOfYear-1 + minutes/1440 - .5)
-    val correction = 229.18*(.000075 + .001868*cos(g) - .032077*sin(g) - .014615*cos(2*g) - .040849*sin(2*g))
-    val declination = .006918 - .399912*cos(g) + .070257*sin(g) - .006758*cos(2*g) +
-        .000907*sin(2*g) - .002697*cos(3*g) + .00148*sin(3*g)
-    return point(declination, (180 - (minutes+correction)/4)*DEG)
+// USNO approximate solar coordinates. Rotate the ecliptic basis into Earth-fixed
+// space using Greenwich mean sidereal time, with UTC approximating UT1.
+private class Orbit(now: ZonedDateTime) {
+    val light: Vec
+    val pole: Vec
+    init {
+        val days = now.toInstant().toEpochMilli()/86400000.0 - 10957.5 // J2000 noon
+        val sidereal = (280.46061837 + 360.98564736629*days) % 360 * DEG
+        val obliquity = (23.4393 - .0000003563*days)*DEG
+        val anomaly = (357.529 + .98560028*days)*DEG
+        val longitude = (280.459 + .98564736*days + 1.915*sin(anomaly) + .020*sin(2*anomaly))*DEG
+        val equinox = point(0.0, -sidereal)
+        val solstice = point(obliquity, PI/2-sidereal)
+        light = equinox*cos(longitude) + solstice*sin(longitude)
+        pole = point(PI/2-obliquity, -PI/2-sidereal)
+    }
 }
 
 private fun tone(hue: Float, saturation: Float, lightness: Float) =
@@ -135,7 +141,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     val selected get() = pins.getOrNull(current)?.id
     var onSelect: (String) -> Unit = {}
     private val density = resources.displayMetrics.density
-    private val radius get() = min(width,height)*.445f
+    private val radius get() = min(width,height)*.489f
     private val ink = colors.primary
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val route = Path()
@@ -144,16 +150,17 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private val selectedColor=tone(18f,.94f,.54f)
     private val pinColor=tone(214f,.8f,.32f)
     private val bounds = RectF()
-    private val glow = RadialGradient(0f,0f,1.12f,
+    private val glow = RadialGradient(0f,0f,1.022f,
         intArrayOf(ink,ColorUtils.setAlphaComponent(ink,64),Color.TRANSPARENT),
-        floatArrayOf(0f,.88f,1f),Shader.TileMode.CLAMP)
-    private val still by lazy { GlobeTexture((radius*2).roundToInt().coerceIn(240,540)) }
+        floatArrayOf(0f,.97f,1f),Shader.TileMode.CLAMP)
+    private val still by lazy { GlobeTexture((radius*2).roundToInt().coerceIn(240,720)) }
     private val preview by lazy { GlobeTexture(176) }
     private var dirty = true
-    private var light = sun(ZonedDateTime.now())
+    private var orbit = Orbit(ZonedDateTime.now())
+    private val light get() = orbit.light
     private var longitude = pins.firstOrNull()?.lon ?: 0.0
     private var latitude = (pins.firstOrNull()?.lat ?: .42)*.68
-    private var camera = Camera(latitude,longitude)
+    private var camera = Camera(latitude,longitude,orbit.pole)
     private var dragging = false
     private val animator = ValueAnimator.ofFloat(0f,1f).apply {
         duration = 720
@@ -168,8 +175,8 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     }
 
     fun illuminate(now: ZonedDateTime) {
-        light = sun(now)
-        refresh()
+        orbit = Orbit(now)
+        rotate(latitude,longitude)
     }
 
     private fun refresh() {
@@ -180,7 +187,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private fun rotate(lat: Double, lon: Double) {
         latitude = lat.coerceIn(-PI/2,PI/2)
         longitude = lon
-        camera = Camera(latitude,longitude)
+        camera = Camera(latitude,longitude,orbit.pole)
         refresh()
     }
 
@@ -191,8 +198,8 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         if (index != current) {
             current = index
             arcs = buildArcs()
-            onSelect(id)
         }
+        onSelect(id)
         val pin = pins[index]
         val fromLat = latitude
         val fromLon = longitude
@@ -208,7 +215,15 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
-        setMeasuredDimension(w,resolveSize(min(w,(density*260).roundToInt()),heightSpec))
+        val height=(resources.configuration.screenHeightDp-455).coerceIn(196,420)
+        setMeasuredDimension(w,resolveSize(min(w,(density*height).roundToInt()),heightSpec))
+    }
+
+    internal fun projectedPin(id: String): PointF? {
+        val p = byCity[id]?.position ?: return null
+        if ((p dot camera.front)<0) return null
+        return PointF(width/2f+radius*(p dot camera.right).toFloat(),
+            height/2f-radius*(p dot camera.up).toFloat())
     }
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
@@ -246,9 +261,8 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
                 } else if (event.actionMasked==MotionEvent.ACTION_UP) {
                     var distance = 24*density
                     for ((i,pin) in pins.withIndex()) {
-                        val p = pin.position
-                        if ((p dot camera.front)<0) continue
-                        val d = hypot(x-radius*(p dot camera.right).toFloat(),y+radius*(p dot camera.up).toFloat())
+                        val p = projectedPin(pin.id) ?: continue
+                        val d = hypot(event.x-p.x,event.y-p.y)
                         if (d<distance) { distance=d; tapped=i }
                     }
                     performClick()
@@ -285,7 +299,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         brush.style=Paint.Style.FILL
         brush.alpha=255
         brush.shader=glow
-        canvas.drawCircle(0f,0f,1.12f,brush)
+        canvas.drawCircle(0f,0f,1.022f,brush)
         brush.shader=null
         bounds.set(-1f,-1f,1f,1f)
         canvas.drawBitmap(texture.bitmap,null,bounds,brush)

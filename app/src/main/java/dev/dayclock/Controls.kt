@@ -111,3 +111,19 @@ fun ClockActivity.joined(vararg rows: View): NativeGroupLayout {
         }
     }
 }
+
+// Scale the localized day period without changing the time read by TalkBack.
+internal fun String.clockFace(scale: Float = .5f): CharSequence {
+    for (period in java.text.DateFormatSymbols.getInstance().amPmStrings) {
+        if (period.isEmpty()) continue
+        val start = indexOf(period, ignoreCase=true)
+        if (start<0) continue
+        val left = if (start>0 && this[start-1].isWhitespace()) start-1 else start
+        val end = start+period.length
+        val right = if (end<length && this[end].isWhitespace()) end+1 else end
+        return android.text.SpannableString(this).apply {
+            setSpan(android.text.style.RelativeSizeSpan(scale),left,right,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+    return this
+}

@@ -5,7 +5,7 @@ Android 9+ clock using [SmallThingz/ui](https://github.com/SmallThingz/ui). The 
 | Screen | Features |
 | --- | --- |
 | Alarms | Inline editing, swipe to invert days, ten-second delete undo, one-time skip and undo, sound, vibration, directional snooze choices, missed alerts and lock screen controls |
-| World clock | Rotate the offline globe, tap pins, trace routes and compare local times across dates |
+| World clock | Rotate the offline globe, tap pins, trace routes and swipe between city groups |
 | Timers | Duration wheel, presets, multiple named countdowns, pause, resume, add a minute, repeat and reset |
 | Stopwatch | Live dial, lap history, fastest and slowest splits, pause and share |
 | Widgets | Next alarm and world clocks |
@@ -16,7 +16,7 @@ Install [MyCal](https://github.com/ItsMeSamey/mycal) signed with the same certif
 
 The globe uses public-domain Natural Earth land and IANA zone coordinates. See [credits](app/src/main/assets/map-credit.txt). Fixed offsets have no pin. Daylight shading is approximate.
 
-Solar position follows the UTC date and time using the NOAA approximation. The display uses a tilted orthographic projection. A cached texture updates on minute boundaries and when the view changes. During interaction the renderer uses a 176-pixel preview. AtlasTest rasterizes the coastline data offline into app/build/earth.z. Copy that file into app/src/main/assets after updating land.geojson.
+Solar position follows the UTC date and time using the USNO approximation. The apparent axial tilt follows the projected ecliptic pole at the viewing longitude and latitude. A cached texture updates on minute boundaries and when the view changes. During interaction the renderer uses a 176-pixel preview. AtlasTest rasterizes the coastline data offline into app/build/earth.z. Copy that file into app/src/main/assets after updating land.geojson.
 
 ## Build
 

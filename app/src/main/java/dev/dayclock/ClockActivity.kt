@@ -225,9 +225,7 @@ class ClockActivity : ComponentActivity() {
             minimumHeight = dp(if (compact) 56 else 72)
             fun action(icon: MaterialRoundedIcon, label: String, click: () -> Unit) {
                 val button = ui.action(icon,label,click=click).apply {
-                    // The Material plus fills 14 of 24 units, the gear fills 20.
-                    val glyph = if (icon == MaterialRoundedIcon.Add) 34f else 24f
-                    bindStyle(ui.appearance.toolbars.action.copy(sizeDp=48f, glyphDp=glyph))
+                    bindStyle(ui.appearance.toolbars.action.copy(sizeDp=48f, glyphDp=24f))
                     accessibilityAction.tag = label
                 }
                 addView(button,dp(48),dp(48))
@@ -237,11 +235,6 @@ class ClockActivity : ComponentActivity() {
             addView(ui.text(title,NativeTypographyRole.HEADLINE_LARGE),LinearLayout.LayoutParams(0,-2,1f))
             if (page == null) {
                 if (tab == 0) action(MaterialRoundedIcon.Settings,"Alarm settings",::settings)
-                when (tab) {
-                    0 -> if (!creating) action(MaterialRoundedIcon.Add,"Add alarm") { editAlarm(animate=true) }
-                    1 -> action(MaterialRoundedIcon.Add,"Add city",::addCity)
-                    2 -> if (store.timers.isNotEmpty()) action(MaterialRoundedIcon.Add,"Add timer",::addTimer)
-                }
             }
         }
         root.addView(header,-1,-2)
@@ -251,7 +244,23 @@ class ClockActivity : ComponentActivity() {
         }
         val scroll = ScrollView(this).apply { addView(body,-1,-2); isVerticalScrollBarEnabled = false }
         scroller = scroll
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val stage = android.widget.FrameLayout(this)
+        stage.addView(scroll,-1,-1)
+        root.addView(stage,LinearLayout.LayoutParams(-1,0,1f))
+        fun floating(label:String, click:()->Unit) {
+            val recipe=smallthingz.ui.components.NativeFloatingActionRecipe.Default
+            val plus=ui.primaryNavigationAction(MaterialRoundedIcon.Add,label,click).apply {
+                bindStyle(ui.appearance.toolbars.action.copy(sizeDp=60f,glyphDp=38f))
+                accessibilityAction.tag=label
+            }
+            stage.addView(plus,recipe.layoutParams(this).apply { width=dp(60); height=dp(60) })
+            leases.add(recipe.bindScrollClearance(plus,body))
+        }
+        if (page==null) when(tab) {
+            0 -> if(!creating) floating("Add alarm") { editAlarm(animate=true) }
+            1 -> floating("Add city",::addCity)
+            2 -> if(store.timers.isNotEmpty()) floating("Add timer",::addTimer)
+        }
         if (page != null) page.second()
         else {
             when (tab) {

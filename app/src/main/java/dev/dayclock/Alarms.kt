@@ -41,31 +41,6 @@ fun dueDay(target: Long): String {
     }
 }
 
-private fun ClockActivity.overview(next: Alarm?) {
-    val label = ui.text(when {
-        next == null -> "Local time"
-        next.snoozed -> "Snoozed for"
-        else -> "Next alarm in"
-    },TITLE_MEDIUM)
-    val big = digits("",46)
-    val detail = ui.text("",BODY_MEDIUM,singleLine = false)
-    val dial = Dial(ui.colors)
-    val side = if (resources.configuration.screenWidthDp < 365) 90 else 116
-    val face = ImageView(this).apply { setImageDrawable(dial); minimumHeight = dp(side) }
-    val info = if (next == null) stack(big,detail) else stack(label,big,gap=2)
-    val card = panel(withEnd(info,face,dp(side)))
-    ui.appearance.groupSurfaces.rangeBufferPill.copy(cornerRadiusDp = 26f,fillAlpha = .58f).bindImmediately(card,ui.colors)
-    add(card,8)
-    val format = DateFormat.getTimeFormat(this)
-    tick {
-        dial.time = LocalTime.now()
-        val value = next?.let { until(it.next) } ?: format.format(Date())
-        if (big.text.toString() != value) {
-            big.text = value
-            if (next == null) detail.setText(DateFormat.format("EEEE, MMM d",Date()).toString())
-        }
-    }
-}
 
 fun ClockActivity.alarms() {
     val all = store.alarms.sortedBy { it.hour * 60 + it.minute }
@@ -89,13 +64,9 @@ fun ClockActivity.alarms() {
         }
         add(face,24)
         add(date,0)
-        add(ui.command("Set alarm",true) { editAlarm(animate=true) }.apply {
-            setLeadingIcon(getDrawable(R.drawable.ic_alarm))
-        },32)
         return
     }
     if (draft == null) {
-        overview(next)
         if (next != null) warnings()
     }
     all.forEach { a ->
@@ -104,14 +75,16 @@ fun ClockActivity.alarms() {
             return@forEach
         }
         val value = time(a)
-        val title = digits(value,39,!a.enabled)
+        val title = digits(value,if(a==next) 48 else 40,!a.enabled).apply {
+            text = value.clockFace(.43f)
+            if (a==next) setTextColor(ui.colors.primary)
+        }
         val schedule = repeatLabel(a.days)
         val name = if (hasDraft(a.id)) "Draft" else a.label.trim()
-        val summary = if (name.isBlank() || name.equals(schedule.trimEnd('s'),true) || name.equals(schedule,true)) schedule
-            else "$name  ·  $schedule"
-        val info = stack(title,ui.text(summary,BODY_MEDIUM,singleLine = false,muted = true),gap = 2).apply {
+        val label = name.takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) || it.equals(schedule,true) }
+        val info = title.apply {
             tag = "Expand ${a.id}"
-            contentDescription = "Edit $value, $summary"
+            contentDescription = listOfNotNull("Edit $value",label,schedule).joinToString(", ")
             setOnClickListener { editAlarm(a,animate=true) }
         }
         val toggle = NativeToggleRow(this,View(this),null,NativeMaterialSwitchView(this,ui.colors,a.enabled)) { enabled ->
@@ -138,13 +111,23 @@ fun ClockActivity.alarms() {
             a.days != 0 && a == next -> ui.command("Skip next") { store.skip(a.id) }
             else -> null
         }
-        val card = stack(*listOfNotNull(content,extras).toTypedArray(),gap = 4).apply {
+        val heading = listOfNotNull(label,schedule.takeIf { a.days!=0 || !a.enabled }).joinToString("  ·  ")
+        val caption = heading.takeIf { it.isNotEmpty() }?.let { ui.text(it,TITLE_MEDIUM,muted=!a.enabled) }
+        caption?.setOnClickListener { editAlarm(a,animate=true) }
+        val details = ui.text("",BODY_MEDIUM,singleLine=false,muted=true)
+        if (a.enabled) tick(60_000) {
+            val due=if(a.snoozed) "Snoozed" else dueDay(a.next)
+            details.setText("$due  ·  In ${until(a.next)}")
+        }
+        details.setOnClickListener { editAlarm(a,animate=true) }
+        val footer=if(extras==null) details else withEnd(details,extras)
+        val card = stack(*listOfNotNull(caption,content,footer.takeIf { a.enabled }).toTypedArray(),gap=0).apply {
             if (a.id == savedId) {
                 savedId = null
                 tag = "Saved alarm"
                 post { announceForAccessibility("Alarm saved") }
             }
-            setPadding(dp(20),dp(14),dp(4),dp(if (extras == null) 16 else 6))
+            setPadding(dp(20),dp(16),dp(8),dp(if (extras == null) 18 else 8))
         }
         add(ui.group(card),10)
     }
