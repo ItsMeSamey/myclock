@@ -1,7 +1,7 @@
 package app.itsmesamey.myclock
 
 import android.graphics.Canvas
-import android.graphics.Paint
+import android.graphics.Path
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -20,7 +20,8 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int, Boolean) -> Un
     val start = WeekFields.of(locale).firstDayOfWeek
     val days = List(7) { start.plus(it.toLong()) }
     var mask = initial
-    val style = NativeChoiceStyle(radiusDp=0f,horizontalPaddingDp=0f,outlined=false,animateSelection=true)
+    val style = NativeChoiceStyle(horizontalPaddingDp=0f,outlined=false,animateSelection=false)
+    val radius = style.radiusDp * resources.displayMetrics.density
     fun selected(index: Int) = index in days.indices && mask and days[index].bit() != 0
     val chips = days.mapIndexed { index, day ->
         NativeChip(this,ui.colors.settingsControls,style).apply {
@@ -34,17 +35,27 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int, Boolean) -> Un
         }
     }
     val strip = object : LinearLayout(this) {
-        private val divider = Paint().apply {
-            color = ui.colors.border
-            strokeWidth = resources.displayMetrics.density
-        }
-
+        private val shape = Path()
+        private val fill = NativeForeground.foregroundDrawable(ui.colors.settingsSelection,ui.colors.settingsControls)
         override fun dispatchDraw(canvas: Canvas) {
-            super.dispatchDraw(canvas)
-            for (chip in chips) if (chip.left > 0) {
-                val x = chip.left.toFloat()
-                canvas.drawLine(x, 0f, x, height.toFloat(), divider)
+            // One continuous library surface per run, with independent touch and accessibility targets.
+            shape.rewind()
+            for (i in chips.indices) {
+                if (!selected(i) || selected(i-1)) continue
+                var end = i
+                while (selected(end+1)) end++
+                val left = minOf(chips[i].left,chips[end].left)
+                val right = maxOf(chips[i].right,chips[end].right)
+                shape.addRoundRect(left.toFloat(),0f,right.toFloat(),height.toFloat(),radius,radius,Path.Direction.CW)
             }
+            if (!shape.isEmpty) {
+                val save = canvas.save()
+                canvas.clipPath(shape)
+                fill.setBounds(0,0,width,height)
+                fill.draw(canvas)
+                canvas.restoreToCount(save)
+            }
+            super.dispatchDraw(canvas)
         }
     }
     chips.forEach { strip.addView(it,LinearLayout.LayoutParams(0,dp(48),1f)) }
@@ -129,9 +140,5 @@ internal fun ClockActivity.repeatDays(initial: Int, change: (Int, Boolean) -> Un
     }
     sweep.tag = "Week"
     sweep.addView(strip,-1,-2)
-    val shell = ui.appearance.groupSurfaces.settingsGroup.copy(cornerRadiusDp=12f,outlined=true)
-    return shell.create(this).apply {
-        shell.bindImmediately(this,ui.colors)
-        addRow(sweep)
-    }
+    return sweep
 }
