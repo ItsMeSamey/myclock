@@ -29,11 +29,11 @@ private data class Pin(val id: String, val lat: Double, val lon: Double) {
 }
 
 // Orthographic view with orbital north projected onto the screen's vertical axis.
-private class Camera(latitude: Double, longitude: Double, pole: Vec) {
+private class Camera(latitude: Double, longitude: Double, pole: Vec, fixedTilt: Double? = null) {
     val front = point(latitude, longitude)
     private val east = point(0.0, longitude + PI/2)
     private val north = point(latitude + PI/2, longitude)
-    private val tilt = atan2(-(pole dot east), pole dot north)
+    val tilt = fixedTilt ?: atan2(-(pole dot east), pole dot north)
     val right = east * cos(tilt) + north * sin(tilt)
     val up = north * cos(tilt) + east * -sin(tilt)
 }
@@ -255,6 +255,11 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private var latitude = (pins.firstOrNull()?.lat ?: .42)*.68
     private var camera = Camera(latitude,longitude,orbit.pole)
     private var dragging = false
+    private var manual = false
+    private val recenter = Runnable {
+        val pin = pins.getOrNull(current)
+        glide((pin?.lat ?: .42)*.68, pin?.lon ?: 0.0, 6000L)
+    }
     private val animator = ValueAnimator.ofFloat(0f,1f).apply {
         duration = 720
         addListener(object : AnimatorListenerAdapter() {
@@ -269,7 +274,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
 
     fun illuminate(now: ZonedDateTime) {
         orbit = Orbit(now)
-        rotate(latitude,longitude)
+        if (animator.isRunning) refresh() else rotate(latitude,longitude)
     }
 
     private fun refresh() {
@@ -280,7 +285,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private fun rotate(lat: Double, lon: Double) {
         latitude = lat.coerceIn(-PI/2,PI/2)
         longitude = lon
-        camera = Camera(latitude,longitude,orbit.pole)
+        camera = Camera(latitude,longitude,orbit.pole,if (manual) camera.tilt else null)
         refresh()
     }
 
@@ -294,17 +299,28 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
             arcs = buildArcs()
         }
         onSelect(id)
-        val pin = pins[index]
+        glide(target.lat*.68, target.lon, 680L)
+    }
+
+    private fun glide(lat: Double, lon: Double, durationMs: Long) {
+        removeCallbacks(recenter)
+        animator.cancel()
+        manual = false
+        if (!ValueAnimator.areAnimatorsEnabled()) return rotate(lat, lon)
         val fromLat = latitude
         val fromLon = longitude
-        val delta = Math.IEEEremainder(pin.lon-fromLon,2*PI)
-        if (!ValueAnimator.areAnimatorsEnabled()) return rotate(pin.lat*.68,pin.lon)
-        animator.duration=680
-        animator.interpolator=android.view.animation.AccelerateDecelerateInterpolator()
+        val fromTilt = camera.tilt
+        val delta = Math.IEEEremainder(lon-fromLon,2*PI)
+        val roll = Math.IEEEremainder(Camera(lat,lon,orbit.pole).tilt-fromTilt,2*PI)
+        animator.duration = durationMs
+        animator.interpolator = android.view.animation.AccelerateDecelerateInterpolator()
         animator.removeAllUpdateListeners()
         animator.addUpdateListener {
             val f = it.animatedFraction
-            rotate(fromLat+(pin.lat*.68-fromLat)*f, fromLon+delta*f)
+            latitude = fromLat+(lat-fromLat)*f
+            longitude = fromLon+delta*f
+            camera = Camera(latitude,longitude,orbit.pole,fromTilt+roll*f)
+            refresh()
         }
         animator.start()
     }
@@ -336,17 +352,23 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     private var tapped = -1
     private var velocity: VelocityTracker? = null
 
+    private fun dragTo(dx: Double, dy: Double) {
+        val c = cos(camera.tilt)
+        val s = sin(camera.tilt)
+        rotate(startLat + dy*c - dx*s, startLon - dx*c - dy*s)
+    }
+
     private fun coast(vx: Float, vy: Float) {
         if (!ValueAnimator.areAnimatorsEnabled() || hypot(vx,vy)<density*75) return
-        val startX = longitude
-        val startY = latitude
-        val scale = .24 / radius
-        animator.duration = 950
+        startLon = longitude
+        startLat = latitude
+        val scale = .14 / radius
+        animator.duration = 650
         animator.interpolator = android.view.animation.LinearInterpolator()
         animator.removeAllUpdateListeners()
         animator.addUpdateListener {
             val dt = (1.0-exp(-4.0*it.animatedFraction))*scale
-            rotate(startY+vy*dt,startX-vx*dt)
+            dragTo(vx*dt,vy*dt)
         }
         animator.start()
     }
@@ -356,7 +378,9 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         val y = event.y-height/2f
         if (event.actionMasked==MotionEvent.ACTION_DOWN) {
             if (hypot(x,y)>radius+12*density) return false
+            removeCallbacks(recenter)
             animator.cancel()
+            manual = true
             velocity?.recycle()
             velocity=VelocityTracker.obtain()
             parent?.requestDisallowInterceptTouchEvent(true)
@@ -371,7 +395,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
                 val dx = x-downX
                 val dy = y-downY
                 if (!dragging && hypot(dx,dy)>slop) dragging=true
-                if (dragging) rotate(startLat+dy/radius,startLon-dx/radius)
+                if (dragging) dragTo(dx.toDouble()/radius,dy.toDouble()/radius)
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
@@ -390,6 +414,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
                     }
                     if (tapped >= 0) performClick()
                 }
+                if (manual) postDelayed(recenter, 5000L)
                 tracker.recycle()
                 dragging=false
             }
@@ -406,6 +431,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(recenter)
         viewTreeObserver.removeOnScrollChangedListener(scrollListener)
         animator.cancel()
         dragging=false
