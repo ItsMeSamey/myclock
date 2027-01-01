@@ -94,20 +94,33 @@ fun ClockActivity.alarms() {
             bindToggle(a.enabled,true,ui.colors)
             leases.add(this)
         }
-        val row = NativeSettingsRow(this,ui.colors.settingsControls,NativeSettingsRowStyle(titleSizeSp=36f,minHeightDp=96f,endPaddingDp=0f,minTextWidthDp=88f)).apply {
+        val title = digits("",36).apply {
             tag = "Expand ${a.id}"
-            titleView.maxLines = 1
-            titleView.setAutoSizeTextTypeUniformWithConfiguration(16,36,1,android.util.TypedValue.COMPLEX_UNIT_SP)
-            detailView.maxLines = 3
-            if (toggle != null) setAccessory(toggle,FrameLayout.LayoutParams(dp(80),-2))
+            minimumHeight = dp(52)
+            setOnClickListener { if (selecting) selectCard(a.id) else toggleEditor() }
+            setOnLongClickListener { selectCard(a.id); true }
+        }
+        val slot = TimeSlot(title)
+        val hint = ui.text("",smallthingz.ui.text.NativeTypographyRole.BODY_MEDIUM,singleLine=false,muted=true).apply {
+            tag = "Time hint"
+            setOnClickListener { if (selecting) selectCard(a.id) else toggleEditor() }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            minimumHeight = dp(96)
+            gravity = Gravity.CENTER_VERTICAL
+            setPaddingRelative(dp(16),dp(8),0,dp(8))
+            addView(if (toggle == null) slot else withEnd(slot,toggle,dp(64)), -1,-2)
+            addView(hint,-1,-2)
+            setOnClickListener { if (selecting) selectCard(a.id) else toggleEditor() }
         }
         fun refreshTime(alarm: Alarm) {
             val due = if (alarm.snoozed) "Snoozed" else dueDay(alarm.next)
             val detail = listOfNotNull(heading.takeIf { it.isNotEmpty() },
                 if (alarm.enabled) "$due · In ${until(alarm.next).replace(' ','\u00A0')}" else null).joinToString("\n")
-            val title = time(alarm)
-            row.bind(title.clockFace(.43f),detail) { if (selecting) selectCard(a.id) else toggleEditor() }
-            row.contentDescription = "Edit $title, $detail"
+            title.text = time(alarm).clockFace(.43f)
+            hint.setText(detail)
+            hint.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
         }
         row.setOnLongClickListener { selectCard(a.id); true }
         if (!open && a.enabled) tick(60_000) { refreshTime(a) } else refreshTime(a)
@@ -125,7 +138,7 @@ fun ClockActivity.alarms() {
         val card = if (selecting || extras == null) itemSection(header) else itemSection(header,extras)
         if (open) {
             val arrow = (header as android.widget.LinearLayout).getChildAt(1)
-            addEditor(requireNotNull(draft), card, arrow, ::refreshTime)
+            addEditor(requireNotNull(draft), card, arrow, slot, ::refreshTime)
         }
         card.apply {
             if (a.id == savedId) {

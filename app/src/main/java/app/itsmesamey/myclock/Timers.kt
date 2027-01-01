@@ -56,23 +56,31 @@ fun ClockActivity.timers() {
                 addView(roundControl(action, glyph, primary = true, size = 52) {
                     if (timer.running) store.pause(timer.id) else store.resume(timer.id)
                 }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(4) })
+            }
+        }
+        val slot = TimeSlot(row)
+        val header = LinearLayout(this).apply {
+            layoutDirection = resources.configuration.layoutDirection
+            gravity = Gravity.CENTER_VERTICAL
+            addView(slot, LinearLayout.LayoutParams(0, -2, 1f))
+            if (!selecting) {
                 val open = timerDraft == timer.id
                 addView(ui.action(MaterialRoundedIcon.ArrowDropDown, if (open) "Collapse timer" else "Expand timer") {
                     editTimer(timer)
                 }.apply { rotation = if (open) 180f else 0f }, dp(48), dp(52))
             }
         }
-        val card = itemSection(row).apply {
+        val card = itemSection(header).apply {
             tag = timer.id
             // The fill always retreats from the physical right. Content keeps the locale direction.
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            if (timerDraft == timer.id) addRow(disclosure(timerEditor(timer) { updated ->
+            if (timerDraft == timer.id) addRow(disclosure(timerEditor(timer, slot) { updated ->
                 current = updated
                 name.text = updated.label
                 remaining.text = countdownText((updated.remaining() + 999) / 1000)
             }.apply {
                 layoutDirection = resources.configuration.layoutDirection
-            }, row.getChildAt(row.childCount - 1), animateEditor))
+            }, header.getChildAt(1), slot, animateEditor))
         }
         val fill = ui.colors.primaryContainer
         var shown = -1L

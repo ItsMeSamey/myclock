@@ -7,7 +7,7 @@ import androidx.core.widget.doAfterTextChanged
 
 internal fun ClockActivity.editTimer(timer: Countdown) = editTimerRow(if (timerDraft == timer.id) null else timer.id)
 
-internal fun ClockActivity.timerEditor(timer: Countdown, update: (Countdown) -> Unit): LinearLayout {
+internal fun ClockActivity.timerEditor(timer: Countdown, slot: TimeSlot, update: (Countdown) -> Unit): LinearLayout {
     val initial = ((timer.remaining() + 999) / 1000).toInt()
     val name = ui.appearance.joinedFields.createField(this, ui.colors, "Timer name").apply {
         editor.tag = "Timer name"
@@ -46,7 +46,8 @@ internal fun ClockActivity.timerEditor(timer: Countdown, update: (Countdown) -> 
         onDurationChanged = { pending = it; if (!moving) settle() }
         onInteractionEnd = { moving = false; settle() }
     }
-    return stack(wheel, name, gap = 0).apply {
+    slot.attachPicker(wheel, !animateEditor)
+    return stack(name, gap = 0).apply {
         setPadding(dp(12), 0, dp(12), dp(8))
     }
 }

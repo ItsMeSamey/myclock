@@ -97,7 +97,7 @@ private fun ClockActivity.timeColumn(hours: Boolean, full: Boolean, initial: Int
     }
 }
 
-fun ClockActivity.addEditor(initial: Alarm, card: NativeGroupLayout, arrow: View, refresh: (Alarm) -> Unit) {
+internal fun ClockActivity.addEditor(initial: Alarm, card: NativeGroupLayout, arrow: View, slot: TimeSlot, refresh: (Alarm) -> Unit) {
     var draft = initial
     val full = DateFormat.is24HourFormat(this)
     fun preview() = refresh(store.previewEdit(draft))
@@ -165,16 +165,18 @@ fun ClockActivity.addEditor(initial: Alarm, card: NativeGroupLayout, arrow: View
         runCatching { picker.launch(intent) }.onFailure { startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
     }
     expandedCard = card
-    card.addRow(disclosure(stack(clock, days, label, sound, gap = 0), arrow, animateEditor))
+    slot.attachPicker(clock, !animateEditor)
+    card.addRow(disclosure(stack(days, label, sound, gap = 0), arrow, slot, animateEditor))
 }
 
-internal fun ClockActivity.disclosure(details: View, arrow: View, animate: Boolean): NativeExpansionView {
+internal fun ClockActivity.disclosure(details: View, arrow: View, slot: TimeSlot, animate: Boolean): NativeExpansionView {
     val wrap = ui.expansion(lifecycleScope, !animate) { details }
     editorDetails = wrap
     arrow.rotation = if (animate) 0f else 180f
     wrap.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
         val fraction = (wrap.height.toFloat() / details.height.coerceAtLeast(1)).coerceIn(0f, 1f)
         arrow.rotation = 180f * fraction
+        slot.move(fraction)
     }
     if (animate) wrap.visible(true)
     return wrap
