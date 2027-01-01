@@ -7,6 +7,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
+import android.graphics.Rect
+import kotlin.math.abs
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -116,6 +119,44 @@ class ClockActivity : ComponentActivity() {
     }
     private var scroller: ScrollView? = null
     private val offsets = IntArray(4)
+    internal val swipeOwners = mutableListOf<View>()
+    private val hit = Rect()
+    private var swipeTab = -1
+    private var downX = 0f
+    private var downY = 0f
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.rawX
+                downY = event.rawY
+                swipeTab = if (selecting || pages.isNotEmpty() || swipeOwners.any {
+                    it.getGlobalVisibleRect(hit) && hit.contains(downX.toInt(), downY.toInt())
+                }) -1 else tab
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> swipeTab = -1
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (swipeTab == tab) {
+                val dx = event.rawX - downX
+                val dy = abs(event.rawY - downY)
+                if (dy > dp(12) && dy >= abs(dx)) swipeTab = -1
+                if (event.actionMasked == MotionEvent.ACTION_UP && swipeTab == tab &&
+                    abs(dx) >= dp(48) && abs(dx) > dy * 1.5f && !selecting && pages.isEmpty()) {
+                    val next = (dx < 0) != (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+                    val target = tab + if (next) 1 else -1
+                    if (target in destinations.indices) {
+                        val cancel = MotionEvent.obtain(event)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                        switchTab(target)
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     fun switchTab(index: Int) {
         if (selecting) {
             if (index == tab) return clearSelection()
@@ -302,6 +343,7 @@ class ClockActivity : ComponentActivity() {
         lastTab = tab
         lastDepth = pages.size
         release()
+        swipeOwners.clear()
         expandedCard = null
         editorDetails = null
         ui = ScreenControls(this, themeMode)

@@ -165,6 +165,7 @@ internal fun ClockActivity.addEditor(initial: Alarm, card: NativeGroupLayout, ar
         runCatching { picker.launch(intent) }.onFailure { startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
     }
     expandedCard = card
+    swipeOwners.add(card)
     slot.attachPicker(clock, !animateEditor)
     card.addRow(disclosure(stack(days, label, sound, gap = 0), arrow, slot, animateEditor))
 }

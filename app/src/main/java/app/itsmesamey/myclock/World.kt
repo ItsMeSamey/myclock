@@ -117,6 +117,7 @@ fun ClockActivity.world() {
         if (map.daylight(home) != null) setOnClickListener { map.select(home) }
     }
     add(localClock, 4)
+    swipeOwners.add(map)
     body.clipToPadding = false
     body.addView(map, LinearLayout.LayoutParams(-1, -2, 1f).apply {
         leftMargin = -body.paddingLeft
@@ -144,6 +145,7 @@ fun ClockActivity.world() {
     val strip = CityStrip(this, ::turn)
     if (zones.isNotEmpty()) add(strip, 12)
     if (pages.size > 1) {
+        swipeOwners.add(strip)
         fun arrow(label: String, step: Int) = ui.action(Icon.ArrowBack, label) { turn(step) }.apply {
             accessibilityAction.tag = label
             if (step > 0) rotation = 180f

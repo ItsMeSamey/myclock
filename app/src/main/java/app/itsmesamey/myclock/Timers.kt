@@ -87,6 +87,7 @@ fun ClockActivity.timers() {
                 addRow(disclosure(details, arrow, slot, animateEditor))
             }
         }
+        if (timerDraft == timer.id) swipeOwners.add(card)
         val fill = androidx.core.graphics.ColorUtils.blendARGB(ui.colors.primaryContainer, android.graphics.Color.BLACK, 0.18f)
         val from = timerFills[timer.id]
         val transition = from != null && (if (ready) from > 0f else from == 0f && timer.running)
