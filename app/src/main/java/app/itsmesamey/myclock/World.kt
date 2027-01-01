@@ -117,10 +117,10 @@ fun ClockActivity.world() {
         addView(localDate,-2,-2)
         if (map.daylight(home) != null) setOnClickListener { map.select(home) }
     }
-    add(FrameLayout(this).apply {
-        addView(map,-1,-2)
-        addView(localClock,-1,-2)
-    },0)
+    add(localClock, 4)
+    body.addView(FrameLayout(this).apply {
+        addView(map, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+    }, LinearLayout.LayoutParams(-1, -2, 1f))
     val pages = cityPages(zones, resources.configuration.screenWidthDp >= 440)
     val pageNumber = ui.text("", Role.LABEL_LARGE, muted = true)
     var index = 0
@@ -218,8 +218,9 @@ fun ClockActivity.world() {
         if (target >= 0 && index != target) {
             val direction = if (target > index) 1 else -1
             showPage(target)
-            strip.translationX = direction * dp(32).toFloat()
-            strip.animate().translationX(0f).setDuration(180).start()
+            strip.alpha = .3f
+            strip.translationX = direction * dp(64).toFloat()
+            strip.animate().translationX(0f).alpha(1f).setDuration(360).start()
         }
         updateClocks()
     }

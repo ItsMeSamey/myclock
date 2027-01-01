@@ -316,7 +316,7 @@ class ClockActivity : ComponentActivity() {
             setPadding(dp(16), 0, dp(16), dp(24))
         }
         val scroll = ScrollView(this).apply {
-            isFillViewport = (tab == 3 || tab == 2) && page == null
+            isFillViewport = tab in 1..3 && page == null
             addView(body,-1,-2)
             isVerticalScrollBarEnabled = false
         }
@@ -383,9 +383,12 @@ class ClockActivity : ComponentActivity() {
         if (!moving) return
         if (direction != 0) {
             val sign = if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
-            stage.translationX = dp(28) * direction * sign.toFloat()
-            stage.alpha = .35f
-            stage.animate().translationX(0f).alpha(1f).setDuration(210).start()
+            stage.doOnPreDraw {
+                stage.translationX = stage.width * .22f * direction * sign
+                stage.alpha = .15f
+                stage.animate().translationX(0f).alpha(1f).setDuration(380)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            }
         } else if (resize) {
             val list = body
             list.doOnPreDraw {
