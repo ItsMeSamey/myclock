@@ -1,6 +1,8 @@
 package app.itsmesamey.myclock
 
 import android.view.Gravity
+import android.view.Choreographer
+import androidx.core.graphics.ColorUtils
 import android.widget.LinearLayout
 import smallthingz.ui.icons.MaterialRoundedIcon
 
@@ -30,16 +32,6 @@ fun ClockActivity.timers() {
                 setOnLongClickListener { selectCard(timer.id); true }
             }
         }
-        var shown = -1L
-        fun display() {
-            val left = timer.remaining()
-            val seconds = (left + 999) / 1000
-            if (shown != seconds) {
-                remaining.text = countdownText(seconds)
-                shown = seconds
-            }
-        }
-        if (timer.running) tick(200, ::display) else display()
         val action = when {
             timer.running -> "Pause"
             ready -> "Start"
@@ -50,16 +42,17 @@ fun ClockActivity.timers() {
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(dp(16), dp(10), dp(if (selecting) 56 else 12), dp(10))
             setOnLongClickListener { selectCard(timer.id); true }
-            addView(remaining, LinearLayout.LayoutParams(0, -2, 1.25f))
+            addView(remaining, LinearLayout.LayoutParams(0, dp(52), 1.25f))
             if (timer.label.isNotBlank()) {
                 val name = digits(timer.label, 19).apply {
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     setPaddingRelative(dp(4), 0, dp(6), 0)
                 }
-                addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(name, LinearLayout.LayoutParams(0, dp(52), 1f))
             }
             if (!selecting) {
-                if (!ready) addView(roundControl("Reset", MaterialRoundedIcon.RestartAlt, size = 48) {
+                if (ready) addView(android.widget.Space(context), dp(48), dp(48))
+                else addView(roundControl("Reset", MaterialRoundedIcon.RestartAlt, size = 48) {
                     store.reset(timer.id)
                 })
                 val glyph = if (timer.running) MaterialRoundedIcon.Pause else MaterialRoundedIcon.PlayArrow
@@ -69,6 +62,30 @@ fun ClockActivity.timers() {
             }
         }
         val card = itemSection(row).apply { tag = timer.id }
+        val fill = ColorUtils.blendARGB(ui.colors.surfaceContainer, ui.colors.primary, .19f)
+        val span = maxOf(timer.duration, timer.left, 1L)
+        var shown = -1L
+        fun display(left: Long) {
+            val seconds = (left + 999) / 1000
+            if (seconds != shown) {
+                remaining.text = countdownText(seconds)
+                shown = seconds
+            }
+            if (!selecting) card.setBackgroundProgress(left.toFloat() / span, fill)
+        }
+        display(timer.remaining())
+        if (timer.running) {
+            val frames = Choreographer.getInstance()
+            val callback = object : Choreographer.FrameCallback {
+                override fun doFrame(frameTimeNanos: Long) {
+                    val left = timer.remaining()
+                    if (card.isShown) display(left)
+                    if (left > 0) frames.postFrameCallback(this)
+                }
+            }
+            frames.postFrameCallback(callback)
+            leases.add(AutoCloseable { frames.removeFrameCallback(callback) })
+        }
         addItem(card, timer.id, description, index, timers.size)
     }
 }
