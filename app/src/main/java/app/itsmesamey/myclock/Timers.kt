@@ -53,7 +53,7 @@ fun ClockActivity.timers() {
             addView(LinearLayout(context).apply {
                 layoutDirection = resources.configuration.layoutDirection
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), 0, dp(if (selecting) 56 else 0), 0)
+                setPadding(dp(16), 0, when { selecting -> dp(56); ready -> size; else -> 0 }, 0)
                 if (!selecting) {
                     setOnClickListener { editTimer(timer) }
                     setOnLongClickListener { selectCard(timer.id); true }
