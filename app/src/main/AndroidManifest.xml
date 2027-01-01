@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="dev.mycal.permission.READ_EVENTS"/>
-    <queries><package android:name="dev.mycal"/></queries>
+    <uses-permission android:name="app.itsmesamey.mycal.permission.READ_EVENTS"/>
+    <queries><package android:name="app.itsmesamey.mycal"/></queries>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
@@ -24,7 +24,7 @@
         </activity>
         <activity android:name=".RingActivity" android:exported="false" android:directBootAware="true"
             android:launchMode="singleTop" android:showWhenLocked="true" android:turnScreenOn="true"
-            android:excludeFromRecents="true" android:taskAffinity="dev.dayclock.ringing"/>
+            android:excludeFromRecents="true" android:taskAffinity="app.itsmesamey.myclock.ringing"/>
         <receiver android:name=".AlarmWidget" android:exported="false" android:label="Next alarm">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/alarm_widget"/>

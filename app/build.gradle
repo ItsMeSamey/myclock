@@ -3,7 +3,7 @@ apply from: project(':native-ui').file('gradle/native-screen.gradle')
 repositories { google(); mavenCentral() }
 android {
  testOptions.unitTests.includeAndroidResources = true
- namespace 'dev.dayclock'
+ namespace 'app.itsmesamey.myclock'
  compileSdk 37
  buildToolsVersion '37.0.0'
  defaultConfig {
