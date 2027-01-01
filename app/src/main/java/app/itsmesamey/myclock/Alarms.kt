@@ -88,7 +88,7 @@ fun ClockActivity.alarms() {
         val label = a.label.trim().takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) || it.equals(schedule,true) }
         val heading = listOfNotNull(label,schedule.takeIf { a.days != 0 || !a.enabled }).joinToString(" · ")
         val toggle = if (selecting) null else NativeToggleRow(this,View(this),null,NativeMaterialSwitchView(this,ui.colors,a.enabled)) { enabled ->
-            if (open) updateAlarm((editing ?: a).copy(enabled = enabled)) else store.save(a.copy(enabled = enabled))
+            store.save((if (open) editing ?: a else a).copy(enabled = enabled))
         }.apply {
             contentDescription = "Alarm $value ${a.label}"
             bindToggle(a.enabled,true,ui.colors)
