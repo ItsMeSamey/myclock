@@ -48,7 +48,10 @@ class Dial(private val colors: NativeColorScheme) : Drawable() {
     }
     private val trailColors = IntArray(33) { i ->
         val t = i / 32f
-        androidx.core.graphics.ColorUtils.setAlphaComponent(colors.primary, (255*t*t*t + .5f).toInt())
+        // Keep a long linear trail. Ease only the last eighth into the rail.
+        val tail = (t * 8f).coerceAtMost(1f)
+        val opacity = t * tail * (2f - tail)
+        androidx.core.graphics.ColorUtils.setAlphaComponent(colors.primary, (255f * opacity + .5f).toInt())
     }
     private val stops = FloatArray(trailColors.size)
     private var span = 0
