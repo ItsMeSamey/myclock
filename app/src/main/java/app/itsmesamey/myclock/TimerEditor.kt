@@ -23,11 +23,11 @@ private fun ClockActivity.presets(select: (Int) -> Unit): LinearLayout {
     }.toTypedArray(), gap = 8)
 }
 
-fun ClockActivity.addTimer() = page("New timer") { timerEditor() }
+fun ClockActivity.addTimer() = editTimerRow("")
 
-internal fun ClockActivity.editTimer(timer: Countdown) = page("Edit timer") { timerEditor(timer) }
+internal fun ClockActivity.editTimer(timer: Countdown) = editTimerRow(if (timerDraft == timer.id) null else timer.id)
 
-internal fun ClockActivity.timerEditor(timer: Countdown? = null) {
+internal fun ClockActivity.timerEditor(timer: Countdown? = null): LinearLayout {
     val initial = timer?.let { ((it.remaining() + 999) / 1000).toInt() } ?: 300
     var seconds = initial
 
@@ -63,9 +63,9 @@ internal fun ClockActivity.timerEditor(timer: Countdown? = null) {
             inputType = InputType.TYPE_CLASS_NUMBER
             filters = arrayOf(InputFilter.LengthFilter(2))
             gravity = Gravity.CENTER
-            setPadding(dp(2), dp(12), dp(2), dp(12))
-            textSize = 36f / resources.configuration.fontScale.coerceAtLeast(1f)
-            minimumHeight = dp(76)
+            setPadding(dp(2), dp(6), dp(2), dp(6))
+            textSize = 28f / resources.configuration.fontScale.coerceAtLeast(1f)
+            minimumHeight = dp(54)
             setSelectAllOnFocus(true)
             imeOptions = if (index == 2) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
             setOnEditorActionListener { _, id, _ ->
@@ -88,12 +88,19 @@ internal fun ClockActivity.timerEditor(timer: Countdown? = null) {
     val duration = line(*fields.mapIndexed { i, field ->
         stack(digits(units[i], 15, true).apply { gravity = Gravity.CENTER }, field, gap = 6)
     }.toTypedArray()).apply { tag = "Duration" }
-    add(duration, 20)
-    add(itemSection(name), 16)
-    add(presets { minutes ->
-        hideKeyboard()
-        show(minutes * 60)
-        currentFocus?.clearFocus()
-    }, 12)
-    add(save, 20)
+    val actions = if (timerDraft == null) save else line(ui.command("Cancel") { back() }, save)
+    return stack(gap = 0).apply {
+        setPadding(dp(12), dp(8), dp(12), dp(12))
+        addView(duration, -1, -2)
+        addView(name, -1, -2)
+        if (timer == null) addView(presets { minutes ->
+            hideKeyboard()
+            show(minutes * 60)
+            currentFocus?.clearFocus()
+        }, -1, -2)
+        addView(actions, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) })
+        if (timerDraft != null) post {
+            if (isAttachedToWindow) requestRectangleOnScreen(android.graphics.Rect(0,0,width,height),false)
+        }
+    }
 }

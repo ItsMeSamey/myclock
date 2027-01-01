@@ -2,7 +2,7 @@ package app.itsmesamey.myclock
 
 import android.view.Gravity
 import android.view.Choreographer
-import androidx.core.graphics.ColorUtils
+import android.view.View
 import android.widget.LinearLayout
 import smallthingz.ui.icons.MaterialRoundedIcon
 
@@ -14,10 +14,8 @@ private fun countdownText(seconds: Long): String {
 
 fun ClockActivity.timers() {
     val timers = store.timers.asReversed()
-    if (timers.isEmpty()) {
-        timerEditor()
-        return
-    }
+    if (timers.isEmpty() || timerDraft == "") add(itemSection(timerEditor()))
+    if (timers.isEmpty()) return
     for ((index, timer) in timers.withIndex()) {
         val ready = !timer.running && timer.left == timer.duration
         val remaining = digits("", 32).apply {
@@ -36,6 +34,7 @@ fun ClockActivity.timers() {
         }
         val description = timer.label.ifBlank { countdownText(timer.duration / 1000) }
         val row = LinearLayout(this).apply {
+            layoutDirection = resources.configuration.layoutDirection
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(dp(16), dp(10), dp(if (selecting) 56 else 12), dp(10))
             setOnLongClickListener { selectCard(timer.id); true }
@@ -58,8 +57,15 @@ fun ClockActivity.timers() {
                 }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(8) })
             }
         }
-        val card = itemSection(row).apply { tag = timer.id }
-        val fill = ColorUtils.blendARGB(ui.colors.surfaceContainer, ui.colors.primary, .19f)
+        val card = itemSection(row).apply {
+            tag = timer.id
+            // The fill always retreats from the physical right. Content keeps the locale direction.
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            if (timerDraft == timer.id) addRow(timerEditor(timer).apply {
+                layoutDirection = resources.configuration.layoutDirection
+            })
+        }
+        val fill = ui.colors.primaryContainer
         val span = maxOf(timer.duration, timer.left, 1L)
         var shown = -1L
         fun display(left: Long) {
@@ -68,7 +74,7 @@ fun ClockActivity.timers() {
                 remaining.text = countdownText(seconds)
                 shown = seconds
             }
-            if (!selecting) card.setBackgroundProgress(left.toFloat() / span, fill)
+            if (timer.running && !selecting) card.setBackgroundProgress(left.toFloat() / span, fill)
         }
         display(timer.remaining())
         if (timer.running) {

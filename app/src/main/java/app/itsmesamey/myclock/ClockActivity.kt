@@ -1,5 +1,8 @@
 package app.itsmesamey.myclock
 
+import androidx.core.view.doOnPreDraw
+import androidx.core.view.children
+import androidx.core.view.descendants
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -81,6 +84,7 @@ class ClockActivity : ComponentActivity() {
     }
 
     internal fun selectCard(id: String) {
+        timerDraft = null
         hideKeyboard()
         offsets[tab] = scroller?.scrollY ?: 0
         if (!selectedIds.add(id)) selectedIds.remove(id)
@@ -119,6 +123,7 @@ class ClockActivity : ComponentActivity() {
         if (index == tab) { scroller?.smoothScrollTo(0,0); return }
         if (editing != null) finishEdit() else hideKeyboard()
         offsets[tab] = scroller?.scrollY ?: 0
+        timerDraft = null
         tab = index
         render()
     }
@@ -161,6 +166,7 @@ class ClockActivity : ComponentActivity() {
         if (intent.hasExtra("tab")) {
             if (editing != null) finishEdit()
             selectedIds.clear()
+            timerDraft = null
             pages.clear()
             tab = intent.getIntExtra("tab", 0).coerceIn(destinations.indices)
             render()
@@ -208,14 +214,26 @@ class ClockActivity : ComponentActivity() {
         render()
     }
 
+    internal var timerDraft: String? = null
+        private set
+
+    internal fun editTimerRow(id: String?) {
+        hideKeyboard()
+        offsets[2] = if (id == "") 0 else scroller?.scrollY ?: 0
+        timerDraft = id
+        render()
+    }
+
     internal fun finishTimerCreation() {
         offsets[2] = 0
-        back()
+        timerDraft = null
+        render()
         scroller?.scrollTo(0, 0)
     }
 
     fun back() {
         if (selecting) return clearSelection()
+        if (tab == 2 && timerDraft != null) return editTimerRow(null)
         leases.filterIsInstance<smallthingz.ui.common.DropdownGroup>().firstOrNull { it.isExpanded }?.let {
             it.dismiss()
             return
@@ -251,13 +269,26 @@ class ClockActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private var lastTab = -1
+    private var lastDepth = 0
+    private var lastDraft: String? = null
+
     fun render() {
+        val previous = lastTab
+        val direction = if (previous != tab) tab.compareTo(previous) else pages.size.compareTo(lastDepth)
+        val moving = previous >= 0 && android.animation.ValueAnimator.areAnimatorsEnabled()
+        val resize = moving && direction == 0 && tab == 2 && lastDraft != timerDraft
+        val oldRows = if (resize) body.children.filter { it.tag != null }
+            .associate { it.tag to (it.top to it.height) } else emptyMap()
+        lastTab = tab
+        lastDepth = pages.size
+        lastDraft = timerDraft
         release()
         expandedCard = null
         editorDetails = null
         ui = ScreenControls(this, themeMode)
         val page = pages.lastOrNull()
-        pop.isEnabled = selecting || page != null || (tab == 0 && editing != null)
+        pop.isEnabled = timerDraft != null || selecting || page != null || (tab == 0 && editing != null)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val editor = page == null && tab == 0 && editing != null
         val style = NativeToolbarStyle.Compact
@@ -285,7 +316,7 @@ class ClockActivity : ComponentActivity() {
             setPadding(dp(16), 0, dp(16), dp(24))
         }
         val scroll = ScrollView(this).apply {
-            isFillViewport = (tab == 3 || tab == 2) && page == null || page?.first == "New timer" || page?.first == "Edit timer"
+            isFillViewport = (tab == 3 || tab == 2) && page == null
             addView(body,-1,-2)
             isVerticalScrollBarEnabled = false
         }
@@ -305,7 +336,7 @@ class ClockActivity : ComponentActivity() {
         if (page==null && !selecting) when(tab) {
             0 -> if(!editor) floating("Add alarm") { editAlarm(animate=true) }
             1 -> floating("Add city",::addCity)
-            2 -> if (store.timers.isNotEmpty()) floating("Add timer",::addTimer)
+            2 -> if (timerDraft == null && store.timers.isNotEmpty()) floating("Add timer",::addTimer)
         }
         if (page != null) page.second()
         else {
@@ -349,5 +380,41 @@ class ClockActivity : ComponentActivity() {
             if (resources.configuration.screenWidthDp > 620) maxWidth else -1,-1,Gravity.CENTER_HORIZONTAL)
         outer.addView(root,params)
         ui.install(outer)
+        if (!moving) return
+        if (direction != 0) {
+            val sign = if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
+            stage.translationX = dp(28) * direction * sign.toFloat()
+            stage.alpha = .35f
+            stage.animate().translationX(0f).alpha(1f).setDuration(210).start()
+        } else if (resize) {
+            val list = body
+            list.doOnPreDraw {
+                for (row in list.children) {
+                    val old = oldRows[row.tag]
+                    if (old == null) {
+                        row.alpha = 0f
+                        row.animate().alpha(1f).setDuration(180).start()
+                    } else {
+                        row.translationY = (old.first - row.top).toFloat()
+                        row.animate().translationY(0f).setDuration(200).start()
+                        if (row.height > old.second) {
+                            row.clipBounds = android.graphics.Rect(0,0,row.width,old.second)
+                            android.animation.ObjectAnimator.ofObject(row, "clipBounds",
+                                android.animation.RectEvaluator(), row.clipBounds,
+                                android.graphics.Rect(0,0,row.width,row.height)).apply {
+                                duration = 200
+                                start()
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (tab == 2 || tab == 3) {
+            for (button in root.descendants.filter { it.tag == "Playback" }) {
+                button.scaleX = .91f
+                button.scaleY = .91f
+                button.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+            }
+        }
     }
 }
