@@ -8,6 +8,7 @@ import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -27,6 +28,13 @@ class RingActivity : Activity() {
     private var unsubscribe: (() -> Unit)? = null
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN)
+            return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) RingService.quiet()
+        return true
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)

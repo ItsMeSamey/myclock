@@ -5,6 +5,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RingRampTest {
+    @Test fun volumeKeyRestartsBothRampsWithoutExtendingDeadline() {
+        for (timer in listOf(true, false)) {
+            val ramp = RingRamp(0, 90000, 0, timer)
+            val remaining = ramp.remaining
+            ramp.quiet(1000)
+            assertEquals(0f, ramp.gain(5999), 0f)
+            assertEquals(.5f, ramp.gain(36000), 0f)
+            ramp.quiet(36000)
+            assertEquals(0f, ramp.gain(41000), 0f)
+            assertEquals(1f, ramp.gain(101000), 0f)
+            assertEquals(remaining, ramp.remaining)
+        }
+    }
+
     @Test fun alarmReachesFullGainAtOneMinuteAndStaysThere() {
         val ramp = RingRamp(1000, 1000, 500, timer = false)
         assertEquals(0f, ramp.gain(500), 0f)

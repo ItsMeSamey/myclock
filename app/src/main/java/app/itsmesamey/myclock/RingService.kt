@@ -80,8 +80,14 @@ private fun Context.ringNotification(store: ClockStore, id: String, fallback: Bo
 internal class RingRamp(firedAt: Long, now: Long, private val started: Long, private val timer: Boolean) {
     private val age = (now - firedAt).coerceIn(0L, RING_LIMIT)
     val remaining = RING_LIMIT - age
-    fun gain(elapsed: Long) = if (timer) 1f
+    @Volatile private var restartAt = Long.MIN_VALUE
+    fun quiet(now: Long) { restartAt = now + 5000L }
+    fun gain(elapsed: Long): Float {
+        val restart = restartAt
+        if (restart != Long.MIN_VALUE) return ((elapsed - restart) / 60_000f).coerceIn(0f, 1f)
+        return if (timer) 1f
         else ((age + (elapsed - started).coerceAtLeast(0)) / 60_000f).coerceAtMost(1f)
+    }
 }
 
 // A timer must not mask a wake alarm. Preemption never changes the original deadlines.
@@ -90,8 +96,9 @@ internal fun Map<String, Long>.audibleAlert(alarms: List<Alarm>): Map.Entry<Stri
 
 class RingService : Service() {
     companion object {
-        var active = false
-            private set
+        private var instance: RingService? = null
+        val active get() = instance != null
+        fun quiet() = instance?.quietCurrent()
     }
     private lateinit var store: ClockStore
     private lateinit var unsubscribe: () -> Unit
@@ -106,10 +113,28 @@ class RingService : Service() {
     @Volatile private var current: Map.Entry<String, Long>? = null
     private var expiring: Map.Entry<String, Long>? = null
     private var count = 0
+    private var currentRamp: RingRamp? = null
+
+    private fun quietCurrent() {
+        val alert = current ?: return
+        currentRamp?.quiet(SystemClock.elapsedRealtime())
+        vibrate()
+        player.post {
+            if (current === alert) {
+                runCatching { sound?.volume = 0f }
+                runCatching { beeper?.stopTone() }
+            }
+        }
+    }
+
+    private fun vibrate() {
+        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0),
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+    }
 
     override fun onCreate() {
         super.onCreate()
-        active = true
+        instance = this
         store = ClockStore(this)
         unsubscribe = store.observe { update() }
     }
@@ -141,12 +166,12 @@ class RingService : Service() {
         wake.acquire(RING_LIMIT + 5000)
         val alarm = alarms.find { it.id == id }
         val ramp = RingRamp(alert.value, System.currentTimeMillis(), SystemClock.elapsedRealtime(), alarm == null)
+        currentRamp = ramp
         if (ramp.remaining == 0L) return
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         vibrator.cancel()
-        if (alarm == null || alarmVibration()) vibrator.vibrate(
-            VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0), attributes)
+        if (alarm == null || alarmVibration()) vibrate()
         // Custom sounds may require slow provider I/O. Keep dismiss and vibration responsive.
         player.post {
             stopAudio()
@@ -218,7 +243,7 @@ class RingService : Service() {
     }
 
     override fun onDestroy() {
-        active = false
+        instance = null
         unsubscribe()
         handler.removeCallbacksAndMessages(null)
         current = null
