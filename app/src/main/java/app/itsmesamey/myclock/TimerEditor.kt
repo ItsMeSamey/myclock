@@ -1,10 +1,8 @@
 package app.itsmesamey.myclock
 
-import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
-import android.text.InputFilter
-import android.text.InputType
+import smallthingz.ui.components.NativeDurationWheelView
 import androidx.core.widget.doAfterTextChanged
 
 internal fun ClockActivity.editTimer(timer: Countdown) = editTimerRow(if (timerDraft == timer.id) null else timer.id)
@@ -24,40 +22,31 @@ internal fun ClockActivity.timerEditor(timer: Countdown, update: (Countdown) -> 
         store.timers.find { it.id == timer.id }?.let(update)
     }
     name.editor.doAfterTextChanged { applyEdit(null) }
-    val units = listOf("Hours", "Minutes", "Seconds")
-    val fields = units.mapIndexed { index, unit ->
-        ui.field(unit).apply {
-            tag = unit
-            hint = "00"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            filters = arrayOf(InputFilter.LengthFilter(2))
-            gravity = Gravity.CENTER
-            setPadding(dp(2), dp(6), dp(2), dp(6))
-            textSize = 28f / resources.configuration.fontScale.coerceAtLeast(1f)
-            minimumHeight = dp(54)
-            setSelectAllOnFocus(true)
-            imeOptions = if (index == 2) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
-            setOnEditorActionListener { _, id, _ ->
-                if (id == EditorInfo.IME_ACTION_DONE) { hideKeyboard(); true } else false
+    val wheel = NativeDurationWheelView(this).apply {
+        tag = "Duration"
+        setAppearance(ui.appearance.durationWheel.copy(
+            profileWidthFraction = 0f, profileGapDp = 0f, heightDp = 184f, radiusDp = 68f, rowDp = 52f,
+            valueSp = 38f / resources.configuration.fontScale.coerceAtLeast(1f)), ui.colors)
+        setAccessibilityLabel("Timer duration")
+        setMaximumDurationSeconds(359999.0)
+        setDurationSeconds(initial.toDouble())
+        var moving = false
+        var pending = initial
+        var saved = initial
+        fun settle() {
+            if (pending == 0) {
+                pending = saved
+                setDurationSeconds(saved.toDouble())
+            } else if (pending != saved) {
+                saved = pending
+                applyEdit(saved * 1000L)
             }
         }
+        onInteractionStart = { moving = true; hideKeyboard() }
+        onDurationChanged = { pending = it; if (!moving) settle() }
+        onInteractionEnd = { moving = false; settle() }
     }
-    fun show(value: Int) {
-        val parts = intArrayOf(value / 3600, value / 60 % 60, value % 60)
-        fields.forEachIndexed { i, field -> field.setText(parts[i].toString().padStart(2, '0')) }
-    }
-    show(initial)
-    fields.forEach { field ->
-        field.doAfterTextChanged {
-            val (h, m, s) = fields.map { it.text.toString().toIntOrNull() ?: 0 }
-            val seconds = h * 3600 + m * 60 + s
-            if (m < 60 && s < 60 && seconds > 0) applyEdit(seconds * 1000L)
-        }
-    }
-    val duration = line(*fields.mapIndexed { i, field ->
-        stack(digits(units[i], 15, true).apply { gravity = Gravity.CENTER }, field, gap = 6)
-    }.toTypedArray()).apply { tag = "Duration" }
-    return stack(duration, name, gap = 4).apply {
+    return stack(wheel, name, gap = 0).apply {
         setPadding(dp(12), 0, dp(12), dp(8))
     }
 }
