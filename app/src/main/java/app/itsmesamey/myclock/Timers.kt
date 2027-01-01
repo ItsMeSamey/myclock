@@ -4,11 +4,6 @@ import android.view.Gravity
 import android.view.Choreographer
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.ImageButton
-import android.graphics.drawable.RippleDrawable
-import android.graphics.drawable.ColorDrawable
-import android.content.res.ColorStateList
-import smallthingz.ui.icons.MaterialRoundedIconDrawable
 import smallthingz.ui.icons.MaterialRoundedIcon
 
 private fun countdownText(seconds: Long): String {
@@ -47,15 +42,10 @@ fun ClockActivity.timers() {
             setPaddingRelative(dp(4), 0, dp(4), 0)
         }
         val size = dp(72)
-        fun control(label: String, icon: MaterialRoundedIcon, click: () -> Unit) = ImageButton(this).apply {
-            tag = if (label == "Reset") label else "Playback"
-            contentDescription = label
-            background = RippleDrawable(ColorStateList.valueOf(ui.colors.onSurface and 0xffffff or 0x26000000),
-                null, ColorDrawable(android.graphics.Color.WHITE))
-            setImageDrawable(MaterialRoundedIconDrawable(icon, resources.displayMetrics.density, ui.colors.onSurface))
-            setPadding(dp(21), dp(21), dp(21), dp(21))
-            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            setOnClickListener { click() }
+        val style = ui.appearance.toolbars.action.copy(sizeDp = 72f, glyphDp = 30f, radiusDp = 0f)
+        fun control(label: String, icon: MaterialRoundedIcon, click: () -> Unit) = ui.action(icon, label, true, click).apply {
+            bindStyle(style)
+            accessibilityAction.tag = if (label == "Reset") label else "Playback"
         }
         val row = LinearLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
