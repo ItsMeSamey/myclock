@@ -87,9 +87,6 @@ fun ClockActivity.alarms(preview: Boolean = false) {
             if (open) closeEditor() else editAlarm(a, animate = true)
         }
         val value = time(a)
-        val schedule = repeatLabel(a.days)
-        val label = a.label.trim().takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) || it.equals(schedule,true) }
-        val heading = listOfNotNull(label,schedule.takeIf { a.days != 0 || !a.enabled }).joinToString(" · ")
         val toggle = if (selecting) null else ui.toggle("", a.enabled) { enabled ->
             store.save((if (open) editing ?: a else a).copy(enabled = enabled))
         }.apply {
@@ -116,6 +113,9 @@ fun ClockActivity.alarms(preview: Boolean = false) {
             setOnClickListener { if (selecting) selectCard(a.id) else toggleEditor() }
         }
         fun refreshTime(alarm: Alarm) {
+            val schedule = repeatLabel(alarm.days)
+            val label = alarm.label.trim().takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) }
+            val heading = listOfNotNull(label, schedule.takeIf { open || alarm.days != 0 || !alarm.enabled }).joinToString(" · ")
             val due = if (alarm.snoozed) "Snoozed" else dueDay(alarm.next)
             val detail = listOfNotNull(heading.takeIf { it.isNotEmpty() },
                 if (alarm.enabled) "$due · In ${until(alarm.next).replace(' ','\u00A0')}" else null).joinToString("\n")

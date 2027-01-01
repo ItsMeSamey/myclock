@@ -134,9 +134,7 @@ internal fun ClockActivity.addEditor(initial: Alarm, card: NativeGroupLayout, ar
         }
     }
     tick(60_000,::preview)
-    val days = repeatDays(draft.days) { mask, commit -> change(draft.copy(days=mask),commit) }.apply {
-        setPadding(dp(8),dp(6),dp(8),dp(6))
-    }
+    val days = repeatDays(draft.days) { mask, commit -> change(draft.copy(days=mask),commit) }
     val label = ui.appearance.joinedFields.createField(this,ui.colors,"Alarm name").apply {
         editor.tag = "Name"
         editor.setSingleLine(true)
