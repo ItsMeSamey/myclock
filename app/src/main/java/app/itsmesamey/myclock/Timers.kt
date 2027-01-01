@@ -4,6 +4,11 @@ import android.view.Gravity
 import android.view.Choreographer
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.ImageButton
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.ColorDrawable
+import android.content.res.ColorStateList
+import smallthingz.ui.icons.MaterialRoundedIconDrawable
 import smallthingz.ui.icons.MaterialRoundedIcon
 
 private fun countdownText(seconds: Long): String {
@@ -41,47 +46,56 @@ fun ClockActivity.timers() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPaddingRelative(dp(4), 0, dp(4), 0)
         }
+        val size = dp(72)
+        fun control(label: String, icon: MaterialRoundedIcon, click: () -> Unit) = ImageButton(this).apply {
+            tag = if (label == "Reset") label else "Playback"
+            contentDescription = label
+            background = RippleDrawable(ColorStateList.valueOf(ui.colors.onSurface and 0xffffff or 0x26000000),
+                null, ColorDrawable(android.graphics.Color.WHITE))
+            setImageDrawable(MaterialRoundedIconDrawable(icon, resources.displayMetrics.density, ui.colors.onSurface))
+            setPadding(dp(21), dp(21), dp(21), dp(21))
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setOnClickListener { click() }
+        }
         val row = LinearLayout(this).apply {
-            layoutDirection = resources.configuration.layoutDirection
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
-            setPaddingRelative(dp(16), dp(10), dp(if (selecting) 56 else 12), dp(10))
-            setOnLongClickListener { selectCard(timer.id); true }
-            addView(remaining, LinearLayout.LayoutParams(0, dp(52), 1.25f))
-            addView(name, LinearLayout.LayoutParams(0, dp(52), 1f))
+            addView(LinearLayout(context).apply {
+                layoutDirection = resources.configuration.layoutDirection
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), 0, dp(if (selecting) 56 else 0), 0)
+                if (!selecting) {
+                    setOnClickListener { editTimer(timer) }
+                    setOnLongClickListener { selectCard(timer.id); true }
+                }
+                addView(remaining, LinearLayout.LayoutParams(0, size, 1.25f))
+                addView(name, LinearLayout.LayoutParams(0, size, 1f))
+            }, LinearLayout.LayoutParams(0, size, 1f))
             if (!selecting) {
-                if (ready) addView(android.widget.Space(context), dp(52), dp(52))
-                else addView(roundControl("Reset", MaterialRoundedIcon.RestartAlt, size = 52) {
+                if (!ready) addView(control("Reset", MaterialRoundedIcon.RestartAlt) {
                     store.reset(timer.id)
-                })
+                }, size, size)
                 val glyph = if (timer.running) MaterialRoundedIcon.Pause else MaterialRoundedIcon.PlayArrow
-                addView(roundControl(action, glyph, primary = true, size = 52) {
+                addView(control(action, glyph) {
                     if (timer.running) store.pause(timer.id) else store.resume(timer.id)
-                }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(4) })
+                }, size, size)
             }
         }
         val slot = TimeSlot(row)
-        val header = LinearLayout(this).apply {
-            layoutDirection = resources.configuration.layoutDirection
-            gravity = Gravity.CENTER_VERTICAL
-            addView(slot, LinearLayout.LayoutParams(0, -2, 1f))
-            if (!selecting) {
-                val open = timerDraft == timer.id
-                addView(ui.action(MaterialRoundedIcon.ArrowDropDown, if (open) "Collapse timer" else "Expand timer") {
-                    editTimer(timer)
-                }.apply { rotation = if (open) 180f else 0f }, dp(48), dp(52))
-            }
-        }
-        val card = itemSection(header).apply {
+        val card = itemSection(slot).apply {
             tag = timer.id
             // The fill always retreats from the physical right. Content keeps the locale direction.
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            if (timerDraft == timer.id) addRow(disclosure(timerEditor(timer, slot) { updated ->
-                current = updated
-                name.text = updated.label
-                remaining.text = countdownText((updated.remaining() + 999) / 1000)
-            }.apply {
-                layoutDirection = resources.configuration.layoutDirection
-            }, header.getChildAt(1), slot, animateEditor))
+            if (timerDraft == timer.id) {
+                val arrow = ui.action(MaterialRoundedIcon.ArrowDropDown, "Collapse timer") { editTimer(timer) }
+                val details = timerEditor(timer, slot, arrow) { updated ->
+                    current = updated
+                    name.text = updated.label
+                    remaining.text = countdownText((updated.remaining() + 999) / 1000)
+                }
+                details.layoutDirection = resources.configuration.layoutDirection
+                addRow(disclosure(details, arrow, slot, animateEditor))
+            }
         }
         val fill = androidx.core.graphics.ColorUtils.blendARGB(ui.colors.primaryContainer, android.graphics.Color.BLACK, 0.18f)
         val from = timerFills[timer.id]
