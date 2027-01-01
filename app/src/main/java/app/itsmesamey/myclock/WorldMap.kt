@@ -203,9 +203,16 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         private set
     var onSelect: (String) -> Unit = {}
     private val density = resources.displayMetrics.density
-    private val radius get() = min(width * .5f, height / 2.24f)
+    private var radius = 0f
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val route = Path()
+    private val nearRoute = Path()
+    private val farRoute = Path()
+    private val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = .011f
+        color = Color.WHITE
+        alpha = 194
+    }
     private val dots=FloatArray(geography.dots.size*2)
     private val selectedColor=tone(18f,.94f,.54f)
     private val pinColor=tone(214f,.8f,.32f)
@@ -304,9 +311,14 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
+        // Preserve the original globe size independently of the larger drawing surface.
+        val contentWidth = w - 2 * (16f*density).roundToInt()
+        val limit = (resources.configuration.screenHeightDp-390).coerceIn(240,420)
+        val originalRadius = min(contentWidth, (density*limit).roundToInt()) * .489f
         // Routes rise 9.5% above the sphere. Leave 12% at each pole for their fade.
-        val diameter = min(w.toFloat(), max(360f*density, resources.configuration.screenHeightDp*density*.56f))
+        val diameter = originalRadius * 2
         setMeasuredDimension(w,resolveSize((diameter*1.12f).roundToInt(),heightSpec))
+        radius = min(originalRadius, measuredHeight / 2.24f)
     }
 
     internal fun projectedPin(id: String): PointF? {
@@ -413,6 +425,8 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         canvas.save()
         canvas.translate(cx,cy)
         canvas.scale(r,r)
+        projectRoutes()
+        canvas.drawPath(farRoute, routePaint)
         brush.style=Paint.Style.FILL
         brush.alpha=255
         brush.shader=null
@@ -448,7 +462,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         brush.alpha=58
         canvas.drawPoints(dots,0,count,brush)
         pins.getOrNull(current)?.let { active ->
-            routes(canvas)
+            canvas.drawPath(nearRoute, routePaint)
             for (pin in pins) if (pin!=active && pin!=home) marker(canvas,pin,false)
             if (active!=home) marker(canvas,active,true)
             home?.let { marker(canvas,it,it==active) }
@@ -475,24 +489,38 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         }
     }
 
-    private fun routes(canvas: Canvas) {
-        route.rewind()
+    // Split at the camera plane. The opaque globe masks the entire rear stroke,
+    // including the portions between samples that cross its silhouette.
+    private fun projectRoutes() {
+        nearRoute.rewind()
+        farRoute.rewind()
         for (arc in arcs) {
-            var joined=false
+            var px = 0f
+            var py = 0f
+            var pz = 0f
+            var path: Path? = null
             for (p in arc) {
-                val x=(p dot camera.right).toFloat()
-                val y=-(p dot camera.up).toFloat()
-                if ((p dot camera.front)<0 && x*x+y*y<1) { joined=false; continue }
-                if (joined) route.lineTo(x,y) else route.moveTo(x,y)
-                joined=true
+                val x = (p dot camera.right).toFloat()
+                val y = -(p dot camera.up).toFloat()
+                val z = (p dot camera.front).toFloat()
+                val next = if (z < 0f) farRoute else nearRoute
+                if (path == null) next.moveTo(x,y)
+                else {
+                    if (path !== next) {
+                        val t = pz / (pz - z)
+                        val sx = px + t*(x-px)
+                        val sy = py + t*(y-py)
+                        path.lineTo(sx,sy)
+                        next.moveTo(sx,sy)
+                    }
+                    next.lineTo(x,y)
+                }
+                path = next
+                px = x
+                py = y
+                pz = z
             }
         }
-        brush.style=Paint.Style.STROKE
-        brush.strokeWidth=.011f
-        brush.color=Color.WHITE
-        brush.alpha=194
-        canvas.drawPath(route,brush)
-        brush.style=Paint.Style.FILL
     }
 
     private fun marker(canvas: Canvas, pin: Pin, active: Boolean) {
