@@ -78,6 +78,15 @@ data class Countdown(
         if (running) (end - now).coerceAtLeast(0) else left
     fun runFor(ms: Long, elapsed: Long, wall: Long) =
         copy(end = elapsed + ms, wallEnd = wall + ms, left = ms)
+    fun edited(ms: Long?, name: String, elapsed: Long, wall: Long): Countdown {
+        val renamed = copy(label = name)
+        return when {
+            ms == null -> renamed
+            running -> renamed.runFor(ms, elapsed, wall)
+            left == duration || left == 0L -> renamed.copy(duration = ms, left = ms)
+            else -> renamed.copy(left = ms)
+        }
+    }
     fun extended() = if (running) copy(end = end + 60000, wallEnd = wallEnd + 60000, left = left + 60000)
         else copy(left = left + 60000)
     fun restored(reboot: Boolean, elapsed: Long, wall: Long) = when {

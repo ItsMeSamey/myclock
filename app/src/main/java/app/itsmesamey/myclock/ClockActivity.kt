@@ -273,6 +273,7 @@ class ClockActivity : ComponentActivity() {
         }
         val trailing = when {
             selecting -> action(MaterialRoundedIcon.Delete,"Delete selected",::deleteSelection)
+            page == null && tab == 2 && store.timers.isNotEmpty() -> action(MaterialRoundedIcon.Add,"Add timer",::addTimer)
             page == null && tab == 0 -> action(MaterialRoundedIcon.Settings,"Alarm settings",click=::settings)
             else -> View(this)
         }
@@ -285,7 +286,7 @@ class ClockActivity : ComponentActivity() {
             setPadding(dp(16), 0, dp(16), dp(24))
         }
         val scroll = ScrollView(this).apply {
-            isFillViewport = (tab == 3 || tab == 2) && page == null || page?.first == "New timer"
+            isFillViewport = (tab == 3 || tab == 2) && page == null || page?.first == "New timer" || page?.first == "Edit timer"
             addView(body,-1,-2)
             isVerticalScrollBarEnabled = false
         }
@@ -305,7 +306,6 @@ class ClockActivity : ComponentActivity() {
         if (page==null && !selecting) when(tab) {
             0 -> if(!editor) floating("Add alarm") { editAlarm(animate=true) }
             1 -> floating("Add city",::addCity)
-            2 -> if(store.timers.isNotEmpty()) floating("Add timer",::addTimer)
         }
         if (page != null) page.second()
         else {
@@ -323,14 +323,17 @@ class ClockActivity : ComponentActivity() {
             val card = expandedCard
             if (card != null) {
                 animateEditor = false
+                val cardDetails = requireNotNull(editorDetails)
                 card.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
                     override fun onLayoutChange(v: View,l:Int,t:Int,r:Int,b:Int,ol:Int,ot:Int,or:Int,ob:Int) {
                         if (card.height == 0) return
-                        val details = editorDetails ?: return
-                        if (details.height >= (details.content?.view?.height ?: 0)) card.removeOnLayoutChangeListener(this)
+                        val details = cardDetails
+                        val full = details.content?.view?.height?.coerceAtLeast(1) ?: 1
+                        val fraction = (details.height.toFloat() / full).coerceIn(0f,1f)
                         val top = (card.top - dp(8)).coerceAtLeast(0)
-                        val bottom = (card.bottom + dp(8) - scroll.height).coerceAtLeast(0)
-                        scroll.scrollTo(0,maxOf(returnOffset,bottom).coerceAtMost(top))
+                        val bottom = (card.bottom + full - details.height + dp(8) - scroll.height).coerceAtLeast(0)
+                        val target = maxOf(returnOffset,bottom).coerceAtMost(top)
+                        scroll.scrollTo(0,returnOffset + ((target-returnOffset)*fraction).roundToInt())
                     }
                 })
             } else scroll.post {

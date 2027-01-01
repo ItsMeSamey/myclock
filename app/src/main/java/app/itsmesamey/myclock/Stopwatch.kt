@@ -1,8 +1,14 @@
 package app.itsmesamey.myclock
 
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.OvalShape
 import android.os.SystemClock.elapsedRealtime
 import android.provider.Settings
 import android.view.Gravity
+import android.widget.LinearLayout
+import smallthingz.ui.components.NativeThemedToolbarAction
+import smallthingz.ui.components.NativeToolbarActionTone
+import smallthingz.ui.icons.MaterialRoundedIcon
 
 internal data class Stopwatch(
     val accumulated: Long = 0,
@@ -38,6 +44,27 @@ internal fun watchTime(ms: Long) = buildString {
 
 internal fun watchPhase(ms: Long) = (if (ms >= 60000) 1f else 0f) + (ms % 60000) / 60000f
 
+internal fun ClockActivity.roundControl(
+    label: String, icon: MaterialRoundedIcon, primary: Boolean = false, enabled: Boolean = true,
+    click: () -> Unit
+): NativeThemedToolbarAction {
+    val size = if (primary) 80 else 56
+    val control = if (primary) ui.primaryNavigationAction(icon, label, click)
+        else ui.action(icon, label, enabled, click)
+    return control.apply {
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+        bindStyle(ui.appearance.toolbars.action.copy(sizeDp = size.toFloat(), glyphDp = if (primary) 40f else 26f))
+        if (!primary) background = ShapeDrawable(OvalShape()).apply { paint.color = ui.colors.surfaceContainerHigh }
+        if (primary && !enabled) {
+            bindToolbarAction(resources.displayMetrics.density, ui.colors, false, NativeToolbarActionTone.NEUTRAL, click)
+            alpha = .38f
+        }
+        clipToOutline = true
+        accessibilityAction.tag = if (primary) "Playback" else label
+        accessibilityAction.tooltipText = label
+    }
+}
+
 fun ClockActivity.stopwatch(): android.view.View {
     val prefs = getSharedPreferences("stopwatch", 0)
     val boot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
@@ -64,11 +91,21 @@ fun ClockActivity.stopwatch(): android.view.View {
     val current = if (watch.laps.isEmpty()) null else digits("", 16, true).apply { gravity = Gravity.CENTER }
     val paused = !watch.running && watch.accumulated > 0
     val primary = if (watch.running) "Pause" else if (paused) "Resume" else "Start"
-    val controls = line(
-        ui.command("Reset", enabled = paused) { update(Stopwatch()) },
-        playControl(primary,watch.running) { update(watch.toggle(elapsedRealtime())) },
-        ui.command("Lap", enabled = watch.running) { update(watch.lap(elapsedRealtime())) }
-    ).apply { gravity = Gravity.CENTER_VERTICAL }
+    val controls = LinearLayout(this).apply {
+        gravity = Gravity.CENTER
+        addView(roundControl("Reset", MaterialRoundedIcon.RestartAlt, enabled = paused) { update(Stopwatch()) })
+        val glyph = if (watch.running) MaterialRoundedIcon.Pause else MaterialRoundedIcon.PlayArrow
+        addView(roundControl(primary, glyph, primary = true) { update(watch.toggle(elapsedRealtime())) }.apply {
+            val gap = dp(((resources.configuration.screenWidthDp - 224) / 2).coerceIn(0, 24))
+            (layoutParams as LinearLayout.LayoutParams).setMargins(gap, 0, gap, 0)
+        })
+        addView(roundControl("Lap", MaterialRoundedIcon.Add, enabled = watch.running) {
+            update(watch.lap(elapsedRealtime()))
+        }.apply {
+            val tint = ui.colors.ink
+            setGlyph(getDrawable(R.drawable.ic_lap)!!.mutate().apply { setTint(tint) }, tint)
+        })
+    }
     val dial = Dial(ui.colors).apply { sweep = 0f }
     val size = minOf(resources.configuration.screenWidthDp - 52,340,
         (resources.configuration.screenHeightDp * .45f).toInt()).coerceAtLeast(190)

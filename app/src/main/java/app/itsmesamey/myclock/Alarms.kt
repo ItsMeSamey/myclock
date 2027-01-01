@@ -80,10 +80,10 @@ fun ClockActivity.alarms() {
         return
     }
     if (next != null && !selecting) warnings()
-    all.forEach { a ->
+    all.forEachIndexed { index, a ->
         if (draft?.id == a.id) {
-            addEditor(draft)
-            return@forEach
+            addEditor(draft, index, all.size)
+            return@forEachIndexed
         }
         val value = time(a)
         val schedule = repeatLabel(a.days)
@@ -131,6 +131,6 @@ fun ClockActivity.alarms() {
                 post { announceForAccessibility("Alarm saved") }
             }
         }
-        add(selectable(card,a.id,"Alarm $value ${a.label}"),10)
+        addItem(card,a.id,"Alarm $value ${a.label}", index, all.size)
     }
 }

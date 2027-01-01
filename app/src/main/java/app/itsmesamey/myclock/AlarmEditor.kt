@@ -97,7 +97,7 @@ private fun ClockActivity.timeColumn(hours: Boolean, full: Boolean, initial: Int
     }
 }
 
-fun ClockActivity.addEditor(initial: Alarm) {
+fun ClockActivity.addEditor(initial: Alarm, index: Int = 0, count: Int = 1) {
     var draft = initial
     val full = DateFormat.is24HourFormat(this)
     val hint = ui.text("",NativeTypographyRole.BODY_MEDIUM,singleLine=false,muted=true).apply {
@@ -179,10 +179,16 @@ fun ClockActivity.addEditor(initial: Alarm) {
     val details = stack(hint,days,label,sound,gap=0)
     val wrap = ui.expansion(lifecycleScope,!animateEditor) { details }
     editorDetails = wrap
-    val editor = itemSection(alarmHeader(clock,true,::closeEditor),wrap)
+    val header = alarmHeader(clock,true,::closeEditor)
+    val editor = itemSection(header,wrap)
+    wrap.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        val fraction = (wrap.height.toFloat() / details.height.coerceAtLeast(1)).coerceIn(0f,1f)
+        header.getChildAt(1).rotation = 180f * fraction
+        details.translationY = -dp(18) * (1f - fraction)
+    }
     editor.setOnLongClickListener { selectCard(draft.id); true }
     hint.setOnLongClickListener { selectCard(draft.id); true }
     expandedCard = editor
-    add(editor,10)
+    addItem(editor, draft.id, "Alarm", index, count)
     if (animateEditor) wrap.visible(true)
 }
