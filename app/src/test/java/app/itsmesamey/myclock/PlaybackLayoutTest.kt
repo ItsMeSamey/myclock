@@ -56,7 +56,7 @@ class PlaybackLayoutTest {
             assertEquals(editor.width / 2f, wheel.exactCenterX(), a.dp(2).toFloat())
             assertEquals(editor.height / 2f, wheel.exactCenterY(), editor.height * .08f)
             val name = editor.bounds("Timer name")
-            assertTrue(name.top >= wheel.bottom && create.top > name.bottom)
+            assertTrue(name.bottom <= wheel.top && create.top > wheel.bottom)
             assertTrue(create.centerY() > editor.height * .80f)
             val group = a.body.descendants.filterIsInstance<NativeGroupLayout>()
                 .first { it.findViewWithTag<View>("Duration") != null }
@@ -126,14 +126,21 @@ class PlaybackLayoutTest {
             val saved=a.store.timers
             val (tea,soup)=saved
             fun find(tag:String)=requireNotNull(a.screen().findViewWithTag<View>(tag)) { tag }
-            fun labels()=a.body.descendants.filterIsInstance<NativeMaterialButtonView>().map { it.label.getText().toString() }.toList()
+            fun labels() = a.body.descendants.filter { it.tag == "Playback" || it.tag == "Reset" }
+                .map { it.createAccessibilityNodeInfo().contentDescription.toString() }.toList()
+            val root = a.screen()
+            assertTrue(root.bounds("Playback").top >= root.bounds("Time ${soup.id}").bottom)
+            assertEquals(root.width / 2f, root.bounds("Playback").exactCenterX(), a.dp(2).toFloat())
+            assertTrue(find("Time ${soup.id}").performClick())
+            assertNotNull(find("Save timer"))
+            a.back()
             assertEquals(listOf("Start","Start"),labels())
             find(tea.id).findViewWithTag<View>("Playback").performClick()
             assertTrue("Pause" in labels() && "Reset" in labels())
             ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
             find(tea.id).findViewWithTag<View>("Playback").performClick()
             assertTrue("Resume" in labels())
-            a.body.descendants.filterIsInstance<NativeMaterialButtonView>().single { it.label.getText()=="Reset" }.performClick()
+            find("Reset").performClick()
             assertEquals(listOf("Start","Start"),labels())
             assertTrue(find(tea.id).performLongClick())
             a.back()
@@ -152,22 +159,39 @@ class PlaybackLayoutTest {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
             val a = controller.get()
             a.switchTab(3)
-            fun buttons() = a.screen().descendants.filterIsInstance<NativeMaterialButtonView>()
-            fun action(name: String) = buttons().single { it.label.getText() == name }
+            fun action(name: String): View {
+                val tag = if (name == "Reset" || name == "Lap") name else "Playback"
+                val view = requireNotNull(a.screen().findViewWithTag<View>(tag))
+                val node = requireNotNull(view.createAccessibilityNodeInfo())
+                assertEquals(name, node.contentDescription.toString())
+                assertEquals(view.isEnabled, node.isEnabled)
+                assertNull(node.text)
+                assertEquals(view.width, view.height)
+                assertTrue(view.width >= a.dp(48))
+                assertTrue((view.parent as View).clipToOutline)
+                return view
+            }
             fun hasSplit() = a.body.descendants.filterIsInstance<NativeText>().any { it.text.toString() == "Split" }
             val root = a.screen()
             val playback = root.bounds("Playback")
             assertTrue(playback.centerY() > root.height * .75f)
             assertFalse(action("Lap").isEnabled)
             assertFalse(action("Reset").isEnabled)
+            assertTrue(playback.width() > action("Lap").width)
+            assertTrue(playback.width() > action("Reset").width)
             assertTrue(action("Start").performClick())
+            assertFalse(action("Reset").isEnabled)
+            assertTrue(action("Lap").isEnabled)
             ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
             assertTrue(action("Lap").performClick())
             assertTrue(hasSplit())
             assertEquals(playback, a.screen().bounds("Playback"))
             assertTrue(action("Pause").performClick())
-            assertFalse(buttons().any { it.label.getText() == "Share" })
             assertFalse(action("Lap").isEnabled)
+            assertTrue(action("Reset").isEnabled)
+            assertTrue(action("Resume").performClick())
+            assertTrue(action("Lap").isEnabled)
+            assertTrue(action("Pause").performClick())
             assertTrue(action("Reset").performClick())
             assertFalse(hasSplit())
             assertTrue(action("Start").isEnabled)
