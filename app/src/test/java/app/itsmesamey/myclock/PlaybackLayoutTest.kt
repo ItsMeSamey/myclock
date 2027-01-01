@@ -14,7 +14,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
-import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeText
 import java.time.Duration
 
@@ -54,7 +53,7 @@ class PlaybackLayoutTest {
             val editor = a.screen()
             val duration = editor.bounds("Duration")
             assertTrue(editor.bounds("Timer name").top >= duration.bottom)
-            assertTrue(editor.bounds("Create timer").top > editor.bounds("Timer name").bottom)
+            assertNull(editor.findViewWithTag<View>("Create timer"))
             assertEquals(editor.bounds("Hours").centerY(), editor.bounds("Seconds").centerY())
         }
     }
@@ -66,18 +65,15 @@ class PlaybackLayoutTest {
             fun save(label: String, minutes: Int) {
                 val editor = a.screen()
                 val before = a.store.timers
-                val create = editor.findViewWithTag<View>("Create timer")
                 val input = editor.findViewWithTag<EditText>("Minutes")
                 input.setText("60")
-                assertFalse(create.isEnabled)
-                input.setText("00")
-                assertFalse(create.isEnabled)
-                val preset = editor.descendants.filterIsInstance<NativeMaterialButtonView>()
-                    .single { it.label.getText() == "${minutes}m" }
-                assertTrue(preset.performClick())
                 assertEquals(before, a.store.timers)
+                input.setText("00")
+                assertEquals(before, a.store.timers)
+                input.setText(minutes.toString())
                 editor.findViewWithTag<EditText>("Timer name").setText(" $label ")
-                assertTrue(create.performClick())
+                assertNull(editor.findViewWithTag<View>("Save timer"))
+                a.back()
                 val timer = a.store.timers.last()
                 assertEquals(label, timer.label)
                 assertEquals(minutes * 60_000L, timer.duration)
@@ -85,6 +81,7 @@ class PlaybackLayoutTest {
                 assertFalse(timer.running)
                 assertEquals(0L, timer.wallEnd)
             }
+            a.addTimer()
             save("Coffee", 1)
             assertTrue(a.screen().findViewWithTag<View>("Add timer").performClick())
             save("Tea", 5)
@@ -126,7 +123,7 @@ class PlaybackLayoutTest {
             assertTrue(root.bounds("Time ${soup.id}").right <= root.bounds("Playback").left)
             assertEquals(root.bounds(soup.id).bottom, root.bounds(tea.id).top)
             assertTrue(find("Time ${soup.id}").performClick())
-            assertNotNull(find("Save timer"))
+            assertNotNull(find("Minutes"))
             a.back()
             assertEquals(listOf("Start","Start"),labels())
             find(tea.id).findViewWithTag<View>("Playback").performClick()
