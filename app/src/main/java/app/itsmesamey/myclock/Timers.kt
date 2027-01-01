@@ -14,6 +14,7 @@ private fun countdownText(seconds: Long): String {
 
 fun ClockActivity.timers() {
     val timers = store.timers.asReversed()
+    timerFills.keys.retainAll(timers.map { it.id }.toSet())
     if (timers.isEmpty()) {
         add(ui.row("Add timer") { addTimer() })
         return
@@ -82,7 +83,11 @@ fun ClockActivity.timers() {
                 layoutDirection = resources.configuration.layoutDirection
             }, header.getChildAt(1), slot, animateEditor))
         }
-        val fill = ui.colors.primaryContainer
+        val fill = androidx.core.graphics.ColorUtils.blendARGB(ui.colors.primaryContainer, android.graphics.Color.BLACK, 0.18f)
+        val from = timerFills[timer.id]
+        val transition = from != null && (if (ready) from > 0f else from == 0f && timer.running)
+        val start = android.os.SystemClock.elapsedRealtime()
+        var animating = transition
         var shown = -1L
         fun display(left: Long) {
             val seconds = (left + 999) / 1000
@@ -90,17 +95,24 @@ fun ClockActivity.timers() {
                 remaining.text = countdownText(seconds)
                 shown = seconds
             }
-            if (timer.running && !selecting) card.setBackgroundProgress(left.toFloat() / maxOf(current.duration, current.left, 1L), fill)
+            val target = if (ready) 0f else left.toFloat() / maxOf(current.duration, current.left, 1L)
+            val fraction = if (animating) {
+                val t = ((android.os.SystemClock.elapsedRealtime() - start) / 240f).coerceAtMost(1f)
+                animating = t < 1f
+                target + (requireNotNull(from) - target) * (1f - t) * (1f - t)
+            } else target
+            timerFills[timer.id] = fraction
+            if (!selecting) card.setBackgroundProgress(fraction, fill)
         }
         display(timer.remaining())
-        if (timer.running) {
+        if (timer.running || animating) {
             val frames = Choreographer.getInstance()
             val callback = object : Choreographer.FrameCallback {
                 override fun doFrame(frameTimeNanos: Long) {
                     if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
                     val left = current.remaining()
                     if (card.isShown) display(left)
-                    if (left > 0) frames.postFrameCallback(this)
+                    if (animating || (timer.running && left > 0)) frames.postFrameCallback(this)
                 }
             }
             frames.postFrameCallback(callback)

@@ -179,10 +179,26 @@ class ClockActivity : ComponentActivity() {
         store.reconcile()
         unsubscribe = store.observe(::refresh)
         ticks.toList().forEach { it.run() }
-        if (pages.lastOrNull()?.first == "Alarm settings") render() else refresh()
+        if (pages.lastOrNull()?.first == "Alarm settings") {
+            scheduleExpiry()
+            render()
+        } else refresh()
     }
 
+    // AlarmManager still wakes the device. Short timers can expire before Android delivers FIRE.
+    private val deadlines = Handler(Looper.getMainLooper())
+    private val expire = Runnable { store.fire() }
+
+    private fun scheduleExpiry() {
+        deadlines.removeCallbacks(expire)
+        val end = store.timers.filter { it.running }.minOfOrNull { it.end } ?: return
+        deadlines.postDelayed(expire, (end - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+    }
+
+    internal val timerFills = mutableMapOf<String, Float>()
+
     private fun refresh() {
+        if (unsubscribe != null) scheduleExpiry()
         if (unsubscribe == null || writingEdit) return
         if (store.ringing.isNotEmpty()) startActivity(Intent(this, RingActivity::class.java))
         else if (!::ui.isInitialized || pages.isEmpty() && (tab == 0 || tab == 2)) {
@@ -194,6 +210,7 @@ class ClockActivity : ComponentActivity() {
     override fun onPause() {
         unsubscribe?.invoke()
         unsubscribe = null
+        deadlines.removeCallbacks(expire)
         handler.removeCallbacksAndMessages(null)
         super.onPause()
     }
