@@ -31,12 +31,10 @@ fun ClockActivity.time(a: Alarm): String {
     return LocalTime.of(a.hour,a.minute).format(DateTimeFormatter.ofPattern(pattern))
 }
 
-fun until(target: Long): String {
-    val minutes = (target - System.currentTimeMillis() + 59_999) / 60_000
-    if (minutes <= 0) return "0m"
-    return listOfNotNull((minutes / 1440).takeIf { it > 0 }?.let { "${it}d" },
-        (minutes / 60 % 24).takeIf { it > 0 }?.let { "${it}h" },
-        (minutes % 60).takeIf { it > 0 }?.let { "${it}m" }).joinToString(" ")
+internal fun alarmCountdown(target: Long, now: Long = System.currentTimeMillis()): String {
+    val minutes = (target - now).coerceAtLeast(0).let { (it + 59_999) / 60_000 }
+    val day = DateFormat.format("EEE", target)
+    return "%s, %dd %02d:%02d".format(day, minutes / 1440, minutes / 60 % 24, minutes % 60)
 }
 
 fun ClockActivity.whenDue(target: Long) = dueDay(target) + " · " + DateFormat.getTimeFormat(this).format(Date(target))
@@ -107,29 +105,32 @@ fun ClockActivity.alarms(preview: Boolean = false) {
             setOnLongClickListener { selectCard(a.id); true }
         }
         val slot = TimeSlot(title)
-        val hint = ui.text("",smallthingz.ui.text.NativeTypographyRole.BODY_MEDIUM,singleLine=false,muted=true).apply {
+        val hint = digits("", 14, muted = true).apply {
             tag = "Time hint"
-            setOnClickListener { if (selecting) selectCard(a.id) else toggleEditor() }
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
+        val countdown = digits("", 14, muted = true).apply {
+            tag = "Alarm countdown"
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        val details = withEnd(hint, countdown).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             minimumHeight = dp(96)
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(dp(16),dp(8),0,dp(8))
             addView(if (toggle == null) slot else withEnd(slot,toggle,dp(82)), -1,-2)
-            addView(hint,-1,-2)
+            addView(details,-1,-2)
             setOnClickListener { if (selecting) selectCard(a.id) else toggleEditor() }
         }
         fun refreshTime(alarm: Alarm) {
             val schedule = repeatLabel(alarm.days)
             val label = alarm.label.trim().takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) }
             val heading = listOfNotNull(label, schedule.takeIf { open || alarm.days != 0 || !alarm.enabled }).joinToString(" · ")
-            val due = if (alarm.snoozed) "Snoozed" else dueDay(alarm.next)
-            val detail = listOfNotNull(heading.takeIf { it.isNotEmpty() },
-                if (alarm.enabled) "$due · In ${until(alarm.next).replace(' ','\u00A0')}" else null).joinToString("\n")
             title.text = time(alarm).clockFace(.43f)
-            hint.setText(detail)
-            hint.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
+            hint.text = heading
+            countdown.visibility = if (alarm.enabled) View.VISIBLE else View.GONE
+            if (alarm.enabled) countdown.text = alarmCountdown(alarm.next)
         }
         row.setOnLongClickListener { selectCard(a.id); true }
         if (!open && a.enabled) tick(60_000) { refreshTime(a) } else refreshTime(a)
