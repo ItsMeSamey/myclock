@@ -37,6 +37,7 @@ class ClockActivity : ComponentActivity() {
     var expandedCard: View? = null
     var editorDetails: smallthingz.ui.components.NativeExpansionView? = null
     var animateEditor = false
+    internal var alarmActions: Map<String, String>? = null
     var savedId: String? = null
     var deleted: DeletedItems? = null
     internal val selectedIds = linkedSetOf<String>()
@@ -410,6 +411,7 @@ class ClockActivity : ComponentActivity() {
         val previous = lastTab
         val direction = if (previous != tab) tab.compareTo(previous) else pages.size.compareTo(lastDepth)
         val moving = previous >= 0 && android.animation.ValueAnimator.areAnimatorsEnabled()
+        if (tab != 0 || selecting || pages.isNotEmpty()) alarmActions = null
         lastTab = tab
         lastDepth = pages.size
         release()
@@ -503,7 +505,7 @@ class ClockActivity : ComponentActivity() {
         if (page != null) page()
         else {
             when (tab) {
-                0 -> { alarms(); if (!preview) calendarEvents() }
+                0 -> { alarms(preview); if (!preview) calendarEvents() }
                 1 -> world()
                 2 -> timers()
                 3 -> root.addView(stopwatch(), LinearLayout.LayoutParams(-1,-2).apply {

@@ -1,6 +1,7 @@
 package app.itsmesamey.myclock
 
 import android.text.format.DateFormat
+import androidx.lifecycle.lifecycleScope
 import java.time.*
 import java.time.format.TextStyle
 import java.util.*
@@ -53,7 +54,10 @@ internal fun ClockActivity.alarmHeader(content: View, expanded: Boolean, click: 
     addView(arrow,LinearLayout.LayoutParams(dp(52),dp(52)).apply { topMargin=dp(22); marginEnd=dp(4) })
 }
 
-fun ClockActivity.alarms() {
+fun ClockActivity.alarms(preview: Boolean = false) {
+    val previous = alarmActions.takeUnless { preview || selecting }
+    val actions = mutableMapOf<String, String>()
+    if (!preview && !selecting) alarmActions = actions
     val saved = store.alarms
     val unsaved = editing?.takeIf { draft -> saved.none { it.id == draft.id } }
     val all = (saved + listOfNotNull(unsaved?.let(store::previewEdit))).sortedBy { it.hour * 60 + it.minute }
@@ -121,15 +125,35 @@ fun ClockActivity.alarms() {
         }
         row.setOnLongClickListener { selectCard(a.id); true }
         if (!open && a.enabled) tick(60_000) { refreshTime(a) } else refreshTime(a)
-        val extras = when {
-            a.snoozed -> ui.command("Cancel snooze  ·  " + DateFormat.getTimeFormat(this).format(Date(a.next))) {
-                store.cancelSnooze(a.id)
-            }
-            a.skipDate.isNotEmpty() -> ui.command("Undo skip  ·  " + LocalDate.parse(a.skipDate).format(DateTimeFormatter.ofPattern("EEE, MMM d"))) {
-                store.undoSkip(a.id)
-            }
-            a.days != 0 && a == next -> ui.command("Skip next") { store.skip(a.id) }
+        val action = when {
+            selecting -> null
+            a.snoozed -> "Cancel snooze  ·  " + DateFormat.getTimeFormat(this).format(Date(a.next))
+            a.skipDate.isNotEmpty() -> "Undo skip  ·  " + LocalDate.parse(a.skipDate).format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+            a.days != 0 && a == next -> "Skip next"
             else -> null
+        }
+        if (action != null) actions[a.id] = action
+        val old = previous?.get(a.id)
+        val extras = (action ?: old)?.let { label ->
+            val button = ui.command(label) {
+                when {
+                    action == null -> Unit
+                    a.snoozed -> store.cancelSnooze(a.id)
+                    a.skipDate.isNotEmpty() -> store.undoSkip(a.id)
+                    else -> store.skip(a.id)
+                }
+            }
+            when {
+                previous == null || old == action -> button
+                old == null || action == null -> {
+                    if (action == null) button.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    ui.expansion(lifecycleScope, old != null) { button }.apply { visible(action != null) }
+                }
+                else -> button.apply {
+                    alpha = 0f
+                    animate().alpha(1f).setDuration(220).start()
+                }
+            }
         }
         val header = if (selecting) withEnd(row,View(this),dp(48)) else alarmHeader(row,open,::toggleEditor)
         val card = if (selecting || extras == null) itemSection(header) else itemSection(header,extras)
