@@ -6,7 +6,6 @@ import java.time.format.TextStyle
 import java.util.*
 import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import smallthingz.ui.icons.MaterialRoundedIcon
 import android.widget.ImageView
@@ -87,12 +86,10 @@ fun ClockActivity.alarms() {
         val schedule = repeatLabel(a.days)
         val label = a.label.trim().takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) || it.equals(schedule,true) }
         val heading = listOfNotNull(label,schedule.takeIf { a.days != 0 || !a.enabled }).joinToString(" · ")
-        val toggle = if (selecting) null else NativeToggleRow(this,View(this),null,NativeMaterialSwitchView(this,ui.colors,a.enabled)) { enabled ->
+        val toggle = if (selecting) null else ui.toggle("", a.enabled) { enabled ->
             store.save((if (open) editing ?: a else a).copy(enabled = enabled))
         }.apply {
             contentDescription = "Alarm $value ${a.label}"
-            bindToggle(a.enabled,true,ui.colors)
-            leases.add(this)
         }
         val title = digits("",36).apply {
             tag = "Expand ${a.id}"
@@ -110,7 +107,7 @@ fun ClockActivity.alarms() {
             minimumHeight = dp(96)
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(dp(16),dp(8),0,dp(8))
-            addView(if (toggle == null) slot else withEnd(slot,toggle,dp(64)), -1,-2)
+            addView(if (toggle == null) slot else withEnd(slot,toggle,dp(82)), -1,-2)
             addView(hint,-1,-2)
             setOnClickListener { if (selecting) selectCard(a.id) else toggleEditor() }
         }
