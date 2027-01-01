@@ -97,22 +97,10 @@ private fun ClockActivity.timeColumn(hours: Boolean, full: Boolean, initial: Int
     }
 }
 
-fun ClockActivity.addEditor(initial: Alarm, index: Int = 0, count: Int = 1) {
+fun ClockActivity.addEditor(initial: Alarm, card: NativeGroupLayout, arrow: View, refresh: (Alarm) -> Unit) {
     var draft = initial
     val full = DateFormat.is24HourFormat(this)
-    val hint = ui.text("",NativeTypographyRole.BODY_MEDIUM,singleLine=false,muted=true).apply {
-        tag = "Time hint"
-        setPadding(dp(16),0,dp(16),dp(8))
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-    }
-    fun preview() {
-        val alarm = store.previewEdit(draft)
-        hint.setText(when {
-            !alarm.enabled -> "Alarm is off"
-            alarm.snoozed -> "Snoozed until " + DateFormat.getTimeFormat(this).format(java.util.Date(alarm.next))
-            else -> dueDay(alarm.next) + " · In " + until(alarm.next)
-        })
-    }
+    fun preview() = refresh(store.previewEdit(draft))
     fun change(next: Alarm, commit: Boolean = true) {
         draft = next
         if (commit) updateAlarm(next) else editing = next
@@ -176,19 +164,18 @@ fun ClockActivity.addEditor(initial: Alarm, index: Int = 0, count: Int = 1) {
             .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,soundUri() ?: android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
         runCatching { picker.launch(intent) }.onFailure { startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
     }
-    val details = stack(hint,days,label,sound,gap=0)
-    val wrap = ui.expansion(lifecycleScope,!animateEditor) { details }
+    expandedCard = card
+    card.addRow(disclosure(stack(clock, days, label, sound, gap = 0), arrow, animateEditor))
+}
+
+internal fun ClockActivity.disclosure(details: View, arrow: View, animate: Boolean): NativeExpansionView {
+    val wrap = ui.expansion(lifecycleScope, !animate) { details }
     editorDetails = wrap
-    val header = alarmHeader(clock,true,::closeEditor)
-    val editor = itemSection(header,wrap)
+    arrow.rotation = if (animate) 0f else 180f
     wrap.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        val fraction = (wrap.height.toFloat() / details.height.coerceAtLeast(1)).coerceIn(0f,1f)
-        header.getChildAt(1).rotation = 180f * fraction
-        details.translationY = -dp(18) * (1f - fraction)
+        val fraction = (wrap.height.toFloat() / details.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+        arrow.rotation = 180f * fraction
     }
-    editor.setOnLongClickListener { selectCard(draft.id); true }
-    hint.setOnLongClickListener { selectCard(draft.id); true }
-    expandedCard = editor
-    addItem(editor, draft.id, "Alarm", index, count)
-    if (animateEditor) wrap.visible(true)
+    if (animate) wrap.visible(true)
+    return wrap
 }

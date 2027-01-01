@@ -59,6 +59,5 @@ internal fun ClockActivity.timerEditor(timer: Countdown, update: (Countdown) -> 
     }.toTypedArray()).apply { tag = "Duration" }
     return stack(duration, name, gap = 4).apply {
         setPadding(dp(12), 0, dp(12), dp(8))
-        post { if (isAttachedToWindow) requestRectangleOnScreen(android.graphics.Rect(0,0,width,height),false) }
     }
 }

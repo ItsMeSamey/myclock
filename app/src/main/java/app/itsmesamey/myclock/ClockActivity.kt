@@ -1,7 +1,6 @@
 package app.itsmesamey.myclock
 
 import androidx.core.view.doOnPreDraw
-import androidx.core.view.children
 import androidx.core.view.descendants
 import android.content.Intent
 import android.os.Bundle
@@ -40,13 +39,12 @@ class ClockActivity : ComponentActivity() {
     internal val selecting get() = selectedIds.isNotEmpty()
     var undoUntil = 0L
     private var writingEdit = false
-    private var returnOffset = 0
 
     fun editAlarm(original: Alarm? = null, animate: Boolean = false) {
         if (editing != null) finishEdit()
         pages.clear()
         tab = 0
-        returnOffset = scroller?.scrollY ?: 0
+        offsets[0] = if (original == null) 0 else scroller?.scrollY ?: 0
         editing = original ?: Alarm()
         animateEditor = animate
         render()
@@ -72,13 +70,16 @@ class ClockActivity : ComponentActivity() {
         val alarm = editing ?: return
         finishEdit()
         savedId = alarm.id
-        offsets[0] = returnOffset
+        collapseDetails()
+    }
+
+    private fun collapseDetails() {
         val card = editorDetails
         expandedCard = null
         editorDetails = null
         if (card == null || card.height == 0 || !card.isAttachedToWindow) return render()
         card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (card.height == 0) card.post { if (card.isAttachedToWindow && editing == null) render() }
+            if (card.height == 0) card.post { if (card.isAttachedToWindow && editing == null && timerDraft == null) render() }
         }
         card.visible(false)
     }
@@ -221,7 +222,8 @@ class ClockActivity : ComponentActivity() {
         hideKeyboard()
         offsets[2] = scroller?.scrollY ?: 0
         timerDraft = id
-        render()
+        animateEditor = id != null
+        if (id == null) collapseDetails() else render()
     }
 
     internal fun writeTimer(change: () -> Unit) {
@@ -231,8 +233,8 @@ class ClockActivity : ComponentActivity() {
 
     fun addTimer() {
         writeTimer { store.createTimer(300_000) }
-        editTimerRow(store.timers.last().id)
         scroller?.scrollTo(0, 0)
+        editTimerRow(store.timers.last().id)
     }
 
     fun back() {
@@ -275,18 +277,13 @@ class ClockActivity : ComponentActivity() {
 
     private var lastTab = -1
     private var lastDepth = 0
-    private var lastDraft: String? = null
 
     fun render() {
         val previous = lastTab
         val direction = if (previous != tab) tab.compareTo(previous) else pages.size.compareTo(lastDepth)
         val moving = previous >= 0 && android.animation.ValueAnimator.areAnimatorsEnabled()
-        val resize = moving && direction == 0 && tab == 2 && lastDraft != timerDraft
-        val oldRows = if (resize) body.children.filter { it.tag != null }
-            .associate { it.tag to (it.top to it.height) } else emptyMap()
         lastTab = tab
         lastDepth = pages.size
-        lastDraft = timerDraft
         release()
         expandedCard = null
         editorDetails = null
@@ -345,7 +342,7 @@ class ClockActivity : ComponentActivity() {
         if (page != null) page.second()
         else {
             when (tab) {
-                0 -> { alarms(); if (editing == null) calendarEvents() }
+                0 -> { alarms(); calendarEvents() }
                 1 -> world()
                 2 -> timers()
                 3 -> root.addView(stopwatch(), LinearLayout.LayoutParams(-1,-2).apply {
@@ -355,28 +352,8 @@ class ClockActivity : ComponentActivity() {
             if (!selecting && (tab == 0 || tab == 2)) undoBar(tab)?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),0,dp(16),dp(4)) }) }
             root.addView(navigation(tab) { root.post { switchTab(it) } },-1,-2)
             val offset = offsets[tab]
-            val card = expandedCard
-            if (card != null) {
-                animateEditor = false
-                val cardDetails = requireNotNull(editorDetails)
-                card.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
-                    override fun onLayoutChange(v: View,l:Int,t:Int,r:Int,b:Int,ol:Int,ot:Int,or:Int,ob:Int) {
-                        if (card.height == 0) return
-                        val details = cardDetails
-                        val full = details.content?.view?.height?.coerceAtLeast(1) ?: 1
-                        val fraction = (details.height.toFloat() / full).coerceIn(0f,1f)
-                        val top = (card.top - dp(8)).coerceAtLeast(0)
-                        val bottom = (card.bottom + full - details.height + dp(8) - scroll.height).coerceAtLeast(0)
-                        val target = maxOf(returnOffset,bottom).coerceAtMost(top)
-                        scroll.scrollTo(0,returnOffset + ((target-returnOffset)*fraction).roundToInt())
-                    }
-                })
-            } else scroll.post {
-                scroll.scrollTo(0,offset)
-                scroll.findViewWithTag<View>("Saved alarm")?.let {
-                    it.requestRectangleOnScreen(android.graphics.Rect(0,0,it.width,it.height),true)
-                }
-            }
+            animateEditor = false
+            scroll.doOnPreDraw { scroll.scrollTo(0, offset) }
         }
         val maxWidth = dp(620)
         val outer = android.widget.FrameLayout(this)
@@ -392,29 +369,6 @@ class ClockActivity : ComponentActivity() {
                 stage.alpha = .15f
                 stage.animate().translationX(0f).alpha(1f).setDuration(380)
                     .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-            }
-        } else if (resize) {
-            val list = body
-            list.doOnPreDraw {
-                for (row in list.children) {
-                    val old = oldRows[row.tag]
-                    if (old == null) {
-                        row.alpha = 0f
-                        row.animate().alpha(1f).setDuration(180).start()
-                    } else {
-                        row.translationY = (old.first - row.top).toFloat()
-                        row.animate().translationY(0f).setDuration(200).start()
-                        if (row.height > old.second) {
-                            row.clipBounds = android.graphics.Rect(0,0,row.width,old.second)
-                            android.animation.ObjectAnimator.ofObject(row, "clipBounds",
-                                android.animation.RectEvaluator(), row.clipBounds,
-                                android.graphics.Rect(0,0,row.width,row.height)).apply {
-                                duration = 200
-                                start()
-                            }
-                        }
-                    }
-                }
             }
         } else if (tab == 2 || tab == 3) {
             for (button in root.descendants.filter { it.tag == "Playback" }) {

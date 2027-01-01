@@ -56,12 +56,10 @@ internal fun ClockActivity.alarmHeader(content: View, expanded: Boolean, click: 
 
 fun ClockActivity.alarms() {
     val saved = store.alarms
-    val unsaved = editing?.takeIf { draft -> selecting && saved.none { it.id == draft.id } }
+    val unsaved = editing?.takeIf { draft -> saved.none { it.id == draft.id } }
     val all = (saved + listOfNotNull(unsaved?.let(store::previewEdit))).sortedBy { it.hour * 60 + it.minute }
     val next = all.filter { it.enabled }.minByOrNull { it.next }
     val draft = editing.takeUnless { selecting }
-    if (draft != null && all.none { it.id == draft.id }) addEditor(draft)
-    if (all.isEmpty() && draft != null) return
     if (all.isEmpty()) {
         val dial = Dial(ui.colors)
         val side = minOf(264,resources.configuration.screenHeightDp / 3)
@@ -81,16 +79,16 @@ fun ClockActivity.alarms() {
     }
     if (next != null && !selecting) warnings()
     all.forEachIndexed { index, a ->
-        if (draft?.id == a.id) {
-            addEditor(draft, index, all.size)
-            return@forEachIndexed
+        val open = draft?.id == a.id
+        fun toggleEditor() {
+            if (open) closeEditor() else editAlarm(a, animate = true)
         }
         val value = time(a)
         val schedule = repeatLabel(a.days)
         val label = a.label.trim().takeUnless { it.isBlank() || it.equals(schedule.trimEnd('s'),true) || it.equals(schedule,true) }
         val heading = listOfNotNull(label,schedule.takeIf { a.days != 0 || !a.enabled }).joinToString(" · ")
         val toggle = if (selecting) null else NativeToggleRow(this,View(this),null,NativeMaterialSwitchView(this,ui.colors,a.enabled)) { enabled ->
-            store.save(a.copy(enabled = enabled))
+            if (open) updateAlarm((editing ?: a).copy(enabled = enabled)) else store.save(a.copy(enabled = enabled))
         }.apply {
             contentDescription = "Alarm $value ${a.label}"
             bindToggle(a.enabled,true,ui.colors)
@@ -103,15 +101,16 @@ fun ClockActivity.alarms() {
             detailView.maxLines = 3
             if (toggle != null) setAccessory(toggle,FrameLayout.LayoutParams(dp(80),-2))
         }
-        fun refreshTime() {
-            val due = if (a.snoozed) "Snoozed" else dueDay(a.next)
+        fun refreshTime(alarm: Alarm) {
+            val due = if (alarm.snoozed) "Snoozed" else dueDay(alarm.next)
             val detail = listOfNotNull(heading.takeIf { it.isNotEmpty() },
-                if (a.enabled) "$due · In ${until(a.next).replace(' ','\u00A0')}" else null).joinToString("\n")
-            row.bind(value.clockFace(.43f),detail) { if (selecting) selectCard(a.id) else editAlarm(a,animate=true) }
-            row.contentDescription = "Edit $value, $detail"
+                if (alarm.enabled) "$due · In ${until(alarm.next).replace(' ','\u00A0')}" else null).joinToString("\n")
+            val title = time(alarm)
+            row.bind(title.clockFace(.43f),detail) { if (selecting) selectCard(a.id) else toggleEditor() }
+            row.contentDescription = "Edit $title, $detail"
         }
         row.setOnLongClickListener { selectCard(a.id); true }
-        if (a.enabled) tick(60_000,::refreshTime) else refreshTime()
+        if (!open && a.enabled) tick(60_000) { refreshTime(a) } else refreshTime(a)
         val extras = when {
             a.snoozed -> ui.command("Cancel snooze  ·  " + DateFormat.getTimeFormat(this).format(Date(a.next))) {
                 store.cancelSnooze(a.id)
@@ -122,8 +121,12 @@ fun ClockActivity.alarms() {
             a.days != 0 && a == next -> ui.command("Skip next") { store.skip(a.id) }
             else -> null
         }
-        val header = if (selecting) withEnd(row,View(this),dp(48)) else alarmHeader(row,false) { editAlarm(a,animate=true) }
+        val header = if (selecting) withEnd(row,View(this),dp(48)) else alarmHeader(row,open,::toggleEditor)
         val card = if (selecting || extras == null) itemSection(header) else itemSection(header,extras)
+        if (open) {
+            val arrow = (header as android.widget.LinearLayout).getChildAt(1)
+            addEditor(requireNotNull(draft), card, arrow, ::refreshTime)
+        }
         card.apply {
             if (a.id == savedId) {
                 savedId = null

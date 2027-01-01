@@ -66,13 +66,13 @@ fun ClockActivity.timers() {
             tag = timer.id
             // The fill always retreats from the physical right. Content keeps the locale direction.
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            if (timerDraft == timer.id) addRow(timerEditor(timer) { updated ->
+            if (timerDraft == timer.id) addRow(disclosure(timerEditor(timer) { updated ->
                 current = updated
                 name.text = updated.label
                 remaining.text = countdownText((updated.remaining() + 999) / 1000)
             }.apply {
                 layoutDirection = resources.configuration.layoutDirection
-            })
+            }, row.getChildAt(row.childCount - 1), animateEditor))
         }
         val fill = ui.colors.primaryContainer
         var shown = -1L
