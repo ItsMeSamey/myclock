@@ -29,7 +29,7 @@ cd myclock
 ./gradlew :app:assembleRelease
 ```
 
-Find APKs in `app/build/outputs/apk/`. The release build uses R8 and needs your signing key for distribution. Robolectric renders light, dark and compact previews in `app/build/screens/` when RenderTest runs.
+Find APKs in `app/build/outputs/apk/`. The release build uses R8. Robolectric renders light, dark and compact previews in `app/build/screens/` when RenderTest runs.
 
 ## Alarm behavior
 
@@ -48,3 +48,5 @@ Find APKs in `app/build/outputs/apk/`. The release build uses R8 and needs your 
 ## Device checks
 
 Before relying on a build, set an alarm two minutes ahead, lock the phone, snooze, then dismiss from the notification. Repeat across a reboot before unlocking. Check simultaneous timers, Do Not Disturb, a time zone change, both widgets and denied permissions.
+
+Release builds use `~/.gradle/release.env` and `RELEASE_STORE_FILE` (default `~/.gradle/release.key`). Without the environment file, release APKs are unsigned.
