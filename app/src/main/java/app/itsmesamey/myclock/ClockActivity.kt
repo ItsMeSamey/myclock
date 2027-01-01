@@ -12,6 +12,7 @@ import android.graphics.Rect
 import kotlin.math.abs
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.ScrollView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -125,7 +126,68 @@ class ClockActivity : ComponentActivity() {
     private var downX = 0f
     private var downY = 0f
 
+    private lateinit var deck: FrameLayout
+    private var slide: Slide? = null
+    private var settling = false
+
+    private inner class Slide(val target: Int, val side: Int) {
+        private val outgoing = deck.getChildAt(0)
+        private val leaseCount = leases.size
+        private val tickCount = ticks.size
+        private val ownerCount = swipeOwners.size
+        private val incoming: View
+        private val distance = side * deck.width.toFloat()
+
+        init {
+            val originalBody = body
+            val originalTab = tab
+            tab = target
+            try {
+                incoming = content(null, false, preview = true)
+            } finally {
+                tab = originalTab
+                body = originalBody
+            }
+            incoming.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            deck.addView(incoming, -1, -1)
+            outgoing.animate().cancel()
+            outgoing.alpha = 1f
+        }
+
+        fun move(dx: Float) {
+            val offset = -distance * (-dx/distance).coerceIn(0f,1f)
+            outgoing.translationX = offset
+            incoming.translationX = distance + offset
+        }
+
+        fun finish(commit: Boolean) {
+            settling = true
+            val end = if (commit) -distance else 0f
+            val duration = (110 + 170 * abs((end-outgoing.translationX)/distance)).toLong()
+            val ease = android.view.animation.DecelerateInterpolator()
+            outgoing.animate().translationX(end).setDuration(duration).setInterpolator(ease).start()
+            incoming.animate().translationX(end+distance).setDuration(duration).setInterpolator(ease)
+                .withEndAction {
+                    if (slide !== this) return@withEndAction
+                    if (commit) {
+                        lastTab = -1
+                        switchTab(target)
+                    } else {
+                        deck.removeView(incoming)
+                        while (ticks.size > tickCount) handler.removeCallbacks(ticks.removeAt(ticks.lastIndex))
+                        while (leases.size > leaseCount) leases.removeAt(leases.lastIndex).close()
+                        swipeOwners.subList(ownerCount, swipeOwners.size).clear()
+                        slide = null
+                        settling = false
+                    }
+                }.start()
+        }
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (settling) return true
+        val dx = event.rawX - downX
+        val dy = abs(event.rawY - downY)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.rawX
@@ -134,23 +196,28 @@ class ClockActivity : ComponentActivity() {
                     it.getGlobalVisibleRect(hit) && hit.contains(downX.toInt(), downY.toInt())
                 }) -1 else tab
             }
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> swipeTab = -1
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                swipeTab = -1
+                slide?.let { it.finish(false); return true }
+            }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (swipeTab == tab) {
-                val dx = event.rawX - downX
-                val dy = abs(event.rawY - downY)
-                if (dy > dp(12) && dy >= abs(dx)) swipeTab = -1
-                if (event.actionMasked == MotionEvent.ACTION_UP && swipeTab == tab &&
-                    abs(dx) >= dp(48) && abs(dx) > dy * 1.5f && !selecting && pages.isEmpty()) {
-                    val next = (dx < 0) != (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
-                    val target = tab + if (next) 1 else -1
+                if (slide == null && dy > dp(10) && dy >= abs(dx)) swipeTab = -1
+                if (slide == null && swipeTab == tab && abs(dx) > dp(12) && abs(dx) > dy*1.5f &&
+                    !selecting && pages.isEmpty() && deck.width > 0) {
+                    val side = if (dx < 0) 1 else -1
+                    val target = tab + if (deck.layoutDirection == View.LAYOUT_DIRECTION_RTL) -side else side
                     if (target in destinations.indices) {
                         val cancel = MotionEvent.obtain(event)
                         cancel.action = MotionEvent.ACTION_CANCEL
                         super.dispatchTouchEvent(cancel)
                         cancel.recycle()
-                        switchTab(target)
-                        return true
+                        slide = Slide(target, side)
                     }
+                }
+                slide?.let {
+                    it.move(dx)
+                    if (event.actionMasked == MotionEvent.ACTION_UP) it.finish(-dx*it.side >= dp(48))
+                    return true
                 }
             }
         }
@@ -321,6 +388,9 @@ class ClockActivity : ComponentActivity() {
     }
 
     private fun release() {
+        slide = null
+        settling = false
+        swipeTab = -1
         handler.removeCallbacksAndMessages(null)
         ticks.clear()
         leases.asReversed().forEach { it.close() }
@@ -364,55 +434,18 @@ class ClockActivity : ComponentActivity() {
         }
         val trailing = when {
             selecting -> action(MaterialRoundedIcon.Delete,"Delete selected",::deleteSelection)
-            page == null && tab == 0 -> action(MaterialRoundedIcon.Settings,"Alarm settings",click=::settings)
             else -> View(this)
         }
         val title = if (selecting) "${selectedIds.size} selected" else page?.first ?: destinations[tab]
         val heading = ui.text(title,style.centeredTitleRole).apply { isAccessibilityHeading = true }
         root.addView(NativeCenteredTopBarLayout(this,resources.displayMetrics.density,
             leading,heading,trailing,style,useCompactActions=true),-1,-2)
-        body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), 0, dp(16), dp(24))
-        }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = tab in 1..3 && page == null
-            addView(body,-1,-2)
-            isVerticalScrollBarEnabled = false
-        }
-        scroller = scroll
-        val stage = android.widget.FrameLayout(this)
-        stage.addView(scroll,-1,-1)
-        root.addView(stage,LinearLayout.LayoutParams(-1,0,1f))
-        fun floating(label:String, click:()->Unit) {
-            val recipe=smallthingz.ui.components.NativeFloatingActionRecipe.Default
-            val plus=ui.primaryNavigationAction(MaterialRoundedIcon.Add,label,click).apply {
-                bindStyle(ui.appearance.toolbars.action.copy(sizeDp=60f,glyphDp=30f))
-                accessibilityAction.tag=label
-            }
-            stage.addView(plus,recipe.layoutParams(this).apply { width=dp(60); height=dp(60) })
-            leases.add(recipe.bindScrollClearance(plus,body))
-        }
-        if (page==null && !selecting) when(tab) {
-            0 -> if(!editor) floating("Add alarm") { editAlarm(animate=true) }
-            1 -> floating("Add city",::addCity)
-            2 -> floating("Add timer",::addTimer)
-        }
-        if (page != null) page.second()
-        else {
-            when (tab) {
-                0 -> { alarms(); calendarEvents() }
-                1 -> world()
-                2 -> timers()
-                3 -> root.addView(stopwatch(), LinearLayout.LayoutParams(-1,-2).apply {
-                    setMargins(dp(16),dp(8),dp(16),controlInset())
-                })
-            }
-            if (!selecting && (tab == 0 || tab == 2)) undoBar(tab)?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),0,dp(16),dp(4)) }) }
+        val stage = content(page?.second, editor)
+        deck = FrameLayout(this).apply { addView(stage, -1, -1) }
+        root.addView(deck,LinearLayout.LayoutParams(-1,0,1f))
+        if (page == null) {
             root.addView(navigation(tab) { root.post { switchTab(it) } },-1,-2)
-            val offset = offsets[tab]
             animateEditor = false
-            scroll.doOnPreDraw { scroll.scrollTo(0, offset) }
         }
         val maxWidth = dp(620)
         val outer = android.widget.FrameLayout(this)
@@ -436,5 +469,51 @@ class ClockActivity : ComponentActivity() {
                 button.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
             }
         }
+    }
+
+    private fun content(page: (() -> Unit)?, editor: Boolean, preview: Boolean = false): LinearLayout {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(24))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = tab in 1..3 && page == null
+            addView(body,-1,-2)
+            isVerticalScrollBarEnabled = false
+        }
+        if (!preview) scroller = scroll
+        val stage = android.widget.FrameLayout(this)
+        stage.addView(scroll,-1,-1)
+        root.addView(stage,LinearLayout.LayoutParams(-1,0,1f))
+        fun floating(label:String, click:()->Unit) {
+            val recipe=smallthingz.ui.components.NativeFloatingActionRecipe.Default
+            val plus=ui.primaryNavigationAction(MaterialRoundedIcon.Add,label,click).apply {
+                bindStyle(ui.appearance.toolbars.action.copy(sizeDp=60f,glyphDp=30f))
+                accessibilityAction.tag=label
+            }
+            stage.addView(plus,recipe.layoutParams(this).apply { width=dp(60); height=dp(60) })
+            leases.add(recipe.bindScrollClearance(plus,body))
+        }
+        if (page==null && !selecting) when(tab) {
+            0 -> if(!editor) floating("Add alarm") { editAlarm(animate=true) }
+            1 -> floating("Add city",::addCity)
+            2 -> floating("Add timer",::addTimer)
+        }
+        if (page != null) page()
+        else {
+            when (tab) {
+                0 -> { alarms(); if (!preview) calendarEvents() }
+                1 -> world()
+                2 -> timers()
+                3 -> root.addView(stopwatch(), LinearLayout.LayoutParams(-1,-2).apply {
+                    setMargins(dp(16),dp(8),dp(16),controlInset())
+                })
+            }
+            if (!preview && !selecting && (tab == 0 || tab == 2)) undoBar(tab)?.let { root.addView(it,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),0,dp(16),dp(4)) }) }
+        }
+        val offset = offsets[tab]
+        scroll.doOnPreDraw { scroll.scrollTo(0, offset) }
+        return root
     }
 }
