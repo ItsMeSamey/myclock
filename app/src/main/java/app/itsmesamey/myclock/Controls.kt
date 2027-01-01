@@ -138,6 +138,7 @@ fun ClockActivity.outlinedSection(vararg children: View) = ui.group(*children).a
 
 internal fun ClockActivity.addItem(card: NativeGroupLayout, id: String, label: String, index: Int, count: Int) {
     card.setJoinedEdges(NativeGroupEdges(index == 0, index == count - 1))
+    card.setJoinedSeparatorColor(ui.colors.border)
     add(selectable(card, id, label), if (index == 0) 10 else 0)
 }
 
