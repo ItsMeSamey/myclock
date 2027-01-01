@@ -80,16 +80,12 @@ private fun tone(hue: Float, saturation: Float, lightness: Float) =
 internal object Twilight {
     const val HALF = 512
     const val SIZE = 2*HALF+1
-    private val warmth = tone(21f,.95f,.68f)
     private fun ramp(night: Int, day: Int) = IntArray(SIZE) { i ->
         val h = (i-HALF).toDouble()/HALF
-        val t = ((h+.31)/.52).coerceIn(0.0,1.0)
+        val t = ((h+.31)/.68).coerceIn(0.0,1.0)
         val diffuse = t*t*(3-2*t)
-        // Soften grazing sunlight to avoid a sharp square-root cusp at sunset.
-        val direct = sqrt((h+sqrt(h*h+.0049))/(1+sqrt(1.0049)))
-        val base = ColorUtils.blendARGB(night,day,(.48*diffuse+.52*direct).toFloat())
-        val dusk = (h+.035)/.17
-        ColorUtils.blendARGB(base,warmth,(.105*exp(-dusk*dusk)).toFloat())
+        val direct = sqrt((h+sqrt(h*h+.01))/(1+sqrt(1.01)))
+        ColorUtils.blendARGB(night,day,(.43*diffuse+.57*direct).toFloat())
     }
     val ocean = ramp(tone(228f,.56f,.105f),tone(205f,.76f,.43f))
     val land = ramp(tone(211f,.42f,.24f),tone(161f,.43f,.69f))
@@ -116,7 +112,7 @@ private class GlobeShader(mask: ByteArray) {
             float h = dot(pos,sun);
             float3 rgb = twilight.eval(float2(${Twilight.HALF}.5 + h*${Twilight.HALF}.0,0.5+land)).rgb;
             float edge = 1.0-depth;
-            return half4(mix(rgb,float3(0.61,0.895,0.99),edge*edge*edge*0.73),1.0);
+            return half4(mix(rgb,float3(0.61,0.895,0.99),edge*edge*edge*0.24),1.0);
         }
     """.trimIndent())
     init {
@@ -182,7 +178,7 @@ private class GlobeTexture(val size: Int) {
                     else -> ColorUtils.blendARGB(ocean[shade],land[shade],coverage/255f)
                 }
                 val rim = (1-depth).toFloat()
-                pixels[j*size+i] = ColorUtils.blendARGB(base,air,rim*rim*rim*.73f)
+                pixels[j*size+i] = ColorUtils.blendARGB(base,air,rim*rim*rim*.24f)
             }
         }
         bitmap.setPixels(pixels,0,size,0,0,size,size)
@@ -207,7 +203,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         private set
     var onSelect: (String) -> Unit = {}
     private val density = resources.displayMetrics.density
-    private val radius get() = min(width,height)*.489f
+    private val radius get() = min(width * .5f, height / 2.24f)
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val route = Path()
     private val dots=FloatArray(geography.dots.size*2)
@@ -225,10 +221,24 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         viewTreeObserver.addOnScrollChangedListener(scrollListener)
     }
 
-    private fun fadeEdge(canvas: Canvas, edge: Float, inner: Float) {
-        if (edge == inner) return
-        fade.shader = LinearGradient(0f,edge,0f,inner,Color.TRANSPARENT,Color.BLACK,Shader.TileMode.CLAMP)
-        canvas.drawRect(0f,min(edge,inner),width.toFloat(),max(edge,inner),fade)
+    private val maskBounds = Rect()
+    private fun edgeMask() {
+        if (maskBounds == viewport) return
+        maskBounds.set(viewport)
+        fun gradient(horizontal: Boolean, length: Float, depth: Float): Shader {
+            val f = min(.49f, depth / length)
+            val stops = floatArrayOf(0f,.25f*f,.75f*f,f,1-f,1-.75f*f,1-.25f*f,1f)
+            val soft = ColorUtils.setAlphaComponent(Color.BLACK,40)
+            val strong = ColorUtils.setAlphaComponent(Color.BLACK,215)
+            val colors = intArrayOf(Color.TRANSPARENT,soft,strong,Color.BLACK,Color.BLACK,strong,soft,Color.TRANSPARENT)
+            val x = viewport.left.toFloat()
+            val y = viewport.top.toFloat()
+            return LinearGradient(x,y,if (horizontal) x+length else x,if (horizontal) y else y+length,
+                colors,stops,Shader.TileMode.CLAMP)
+        }
+        fade.shader = ComposeShader(
+            gradient(true,viewport.width().toFloat(),min(28f*density,radius*.13f)),
+            gradient(false,viewport.height().toFloat(),radius*.12f),PorterDuff.Mode.DST_IN)
     }
 
     private var dirty = true
@@ -294,8 +304,9 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
-        val height=(resources.configuration.screenHeightDp-390).coerceIn(240,420)
-        setMeasuredDimension(w,resolveSize(min(w,(density*height).roundToInt()),heightSpec))
+        // Routes rise 9.5% above the sphere. Leave 12% at each pole for their fade.
+        val diameter = min(w.toFloat(), max(360f*density, resources.configuration.screenHeightDp*density*.56f))
+        setMeasuredDimension(w,resolveSize((diameter*1.12f).roundToInt(),heightSpec))
     }
 
     internal fun projectedPin(id: String): PointF? {
@@ -394,10 +405,9 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     override fun onDraw(canvas: Canvas) {
         val r = radius
         if (r<=0) return
-        val visible = getLocalVisibleRect(viewport)
-        val topCut = visible && viewport.top > height / 2f - r
-        val bottomCut = visible && viewport.bottom < height / 2f + r
-        val layer = if (topCut || bottomCut) canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null) else -1
+        if (!getLocalVisibleRect(viewport) || viewport.isEmpty) return
+        edgeMask()
+        val layer = canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)
         val cx=width/2f
         val cy=height/2f
         canvas.save()
@@ -444,12 +454,8 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
             home?.let { marker(canvas,it,it==active) }
         }
         canvas.restore()
-        if (layer >= 0) {
-            val depth = min(18f * density, viewport.height() * .5f)
-            if (topCut) fadeEdge(canvas, viewport.top.toFloat(), viewport.top + depth)
-            if (bottomCut) fadeEdge(canvas, viewport.bottom.toFloat(), viewport.bottom - depth)
-            canvas.restoreToCount(layer)
-        }
+        canvas.drawRect(viewport,fade)
+        canvas.restoreToCount(layer)
     }
 
     // Great circles only change when the selected city changes.

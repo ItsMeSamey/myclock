@@ -35,7 +35,7 @@ class WorldMapTest {
             assertTrue(light.zipWithNext().all { (a,b) -> b > a })
         }
         val red = android.graphics.Color.red(Twilight.ocean[Twilight.HALF])
-        assertTrue(red > android.graphics.Color.red(Twilight.ocean.last()))
+        assertTrue(red <= android.graphics.Color.red(Twilight.ocean.last()))
     }
     private val originalZone = java.util.TimeZone.getDefault()
     @org.junit.Before fun london() { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/London")) }
@@ -130,7 +130,8 @@ class WorldMapTest {
             assertTrue(map.width > 0)
             val local = a.body.findViewWithTag<android.view.View>("Local clock")
             assertSame(map.parent,local.parent)
-            assertTrue(local.bottom > map.top && local.bottom < map.bottom)
+            assertTrue(local.bottom <= map.top)
+            assertEquals(a.body.width, map.width)
             assertEquals("Europe/London", map.selected)
             // London lies directly north of the initial view center. Its screen
             // direction measures the apparent roll independently of globe size.

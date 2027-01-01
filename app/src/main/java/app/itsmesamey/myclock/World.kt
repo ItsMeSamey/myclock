@@ -5,7 +5,6 @@ import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
-import android.widget.FrameLayout
 import androidx.core.widget.doAfterTextChanged
 import smallthingz.ui.icons.MaterialRoundedIcon as Icon
 import smallthingz.ui.icons.MaterialRoundedIconDrawable
@@ -118,9 +117,11 @@ fun ClockActivity.world() {
         if (map.daylight(home) != null) setOnClickListener { map.select(home) }
     }
     add(localClock, 4)
-    body.addView(FrameLayout(this).apply {
-        addView(map, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
-    }, LinearLayout.LayoutParams(-1, -2, 1f))
+    body.clipToPadding = false
+    body.addView(map, LinearLayout.LayoutParams(-1, -2, 1f).apply {
+        leftMargin = -body.paddingLeft
+        rightMargin = -body.paddingRight
+    })
     val pages = cityPages(zones, resources.configuration.screenWidthDp >= 440)
     val pageNumber = ui.text("", Role.LABEL_LARGE, muted = true)
     var index = 0
