@@ -1,11 +1,8 @@
 package app.itsmesamey.myclock
 
-import android.text.format.DateFormat
 import android.view.Gravity
 import android.widget.LinearLayout
 import smallthingz.ui.icons.MaterialRoundedIcon
-import smallthingz.ui.components.NativeDeterminateLinearProgress
-import java.util.Date
 
 private fun countdownText(seconds: Long): String {
     val clock = "%02d:%02d".format(seconds / 60 % 60, seconds % 60)
@@ -22,23 +19,17 @@ fun ClockActivity.timers() {
         timerEditor()
         return
     }
-    val time = DateFormat.getTimeFormat(this)
-    val single = timers.size == 1
-    if (single) timerSpace(2f)
     for ((index, timer) in timers.withIndex()) {
         val ready = !timer.running && timer.left == timer.duration
-        val remaining = digits("", if (single) 76 else 44).apply {
-            gravity = Gravity.CENTER
+        val remaining = digits("", 32).apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            minimumHeight = dp(52)
             tag = "Time ${timer.id}"
             if (!selecting) {
                 setOnClickListener { editTimer(timer) }
                 setOnLongClickListener { selectCard(timer.id); true }
             }
         }
-        val density = resources.displayMetrics.density
-        val ink = ui.colors.primary
-        val track = ui.colors.surfaceContainerHighest
-        val progress = if (ready) null else NativeDeterminateLinearProgress(this, ink, track, density)
         var shown = -1L
         fun display() {
             val left = timer.remaining()
@@ -47,8 +38,6 @@ fun ClockActivity.timers() {
                 remaining.text = countdownText(seconds)
                 shown = seconds
             }
-            val fraction = left.toFloat() / maxOf(timer.duration, timer.left)
-            progress?.bind(fraction, ink, track, density, timer.end, left == 0L)
         }
         if (timer.running) tick(200, ::display) else display()
         val action = when {
@@ -57,39 +46,29 @@ fun ClockActivity.timers() {
             else -> "Resume"
         }
         val description = timer.label.ifBlank { countdownText(timer.duration / 1000) }
-        val readout = stack(gap=0).apply {
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPaddingRelative(dp(16), dp(10), dp(if (selecting) 56 else 12), dp(10))
             setOnLongClickListener { selectCard(timer.id); true }
-            if (timer.label.isNotBlank()) addView(digits(timer.label, 22).apply {
-                gravity = Gravity.CENTER
-            }, -1, -2)
-            addView(remaining, -1, -2)
-            if (timer.running) addView(digits("Ends ${time.format(Date(timer.wallEnd))}",
-                15, muted = true).apply { gravity = Gravity.CENTER }, -1, -2)
-            if (progress != null) addView(progress, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(10) })
-            setPaddingRelative(dp(16),dp(16),dp(if (selecting) 56 else 16),dp(12))
+            addView(remaining, LinearLayout.LayoutParams(0, -2, 1.25f))
+            if (timer.label.isNotBlank()) {
+                val name = digits(timer.label, 19).apply {
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPaddingRelative(dp(4), 0, dp(6), 0)
+                }
+                addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            if (!selecting) {
+                if (!ready) addView(roundControl("Reset", MaterialRoundedIcon.RestartAlt, size = 48) {
+                    store.reset(timer.id)
+                })
+                val glyph = if (timer.running) MaterialRoundedIcon.Pause else MaterialRoundedIcon.PlayArrow
+                addView(roundControl(action, glyph, primary = true, size = 52) {
+                    if (timer.running) store.pause(timer.id) else store.resume(timer.id)
+                }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(8) })
+            }
         }
-        val card = itemSection(readout).apply { tag=timer.id }
-        if (!selecting) {
-            val glyph = if (timer.running) MaterialRoundedIcon.Pause else MaterialRoundedIcon.PlayArrow
-            val toggle = roundControl(action, glyph, primary = true) {
-                if (timer.running) store.pause(timer.id) else store.resume(timer.id)
-            }
-            val controls = LinearLayout(this).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, 0, 0, dp(16))
-                if (!ready) addView(roundControl("Reset", MaterialRoundedIcon.RestartAlt) { store.reset(timer.id) })
-                addView(toggle)
-                if (!ready) addView(android.widget.Space(context), dp(56), 1)
-            }
-            if (single) {
-                add(selectable(card, timer.id, description), 16)
-                timerSpace(1f)
-                add(controls, 16)
-                continue
-            }
-            card.addRow(controls)
-        }
+        val card = itemSection(row).apply { tag = timer.id }
         addItem(card, timer.id, description, index, timers.size)
     }
-    if (single && selecting) timerSpace(2f)
 }

@@ -46,14 +46,13 @@ internal fun watchPhase(ms: Long) = (if (ms >= 60000) 1f else 0f) + (ms % 60000)
 
 internal fun ClockActivity.roundControl(
     label: String, icon: MaterialRoundedIcon, primary: Boolean = false, enabled: Boolean = true,
-    click: () -> Unit
+    size: Int = if (primary) 80 else 56, click: () -> Unit
 ): NativeThemedToolbarAction {
-    val size = if (primary) 80 else 56
     val control = if (primary) ui.primaryNavigationAction(icon, label, click)
         else ui.action(icon, label, enabled, click)
     return control.apply {
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
-        bindStyle(ui.appearance.toolbars.action.copy(sizeDp = size.toFloat(), glyphDp = if (primary) 40f else 26f))
+        bindStyle(ui.appearance.toolbars.action.copy(sizeDp = size.toFloat(), glyphDp = if (primary) size / 2f else 24f))
         if (!primary) background = ShapeDrawable(OvalShape()).apply { paint.color = ui.colors.surfaceContainerHigh }
         if (primary && !enabled) {
             bindToolbarAction(resources.displayMetrics.density, ui.colors, false, NativeToolbarActionTone.NEUTRAL, click)
