@@ -11,9 +11,6 @@ private fun countdownText(seconds: Long): String {
     return if (seconds < 3600) clock else "${seconds / 3600}:$clock"
 }
 
-internal fun ClockActivity.timerSpace(weight: Float) {
-    body.addView(android.widget.Space(this),LinearLayout.LayoutParams(-1,0,weight))
-}
 
 fun ClockActivity.timers() {
     val timers = store.timers.asReversed()
