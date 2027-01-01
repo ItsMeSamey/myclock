@@ -273,7 +273,6 @@ class ClockActivity : ComponentActivity() {
         }
         val trailing = when {
             selecting -> action(MaterialRoundedIcon.Delete,"Delete selected",::deleteSelection)
-            page == null && tab == 2 && store.timers.isNotEmpty() -> action(MaterialRoundedIcon.Add,"Add timer",::addTimer)
             page == null && tab == 0 -> action(MaterialRoundedIcon.Settings,"Alarm settings",click=::settings)
             else -> View(this)
         }
@@ -306,6 +305,7 @@ class ClockActivity : ComponentActivity() {
         if (page==null && !selecting) when(tab) {
             0 -> if(!editor) floating("Add alarm") { editAlarm(animate=true) }
             1 -> floating("Add city",::addCity)
+            2 -> if (store.timers.isNotEmpty()) floating("Add timer",::addTimer)
         }
         if (page != null) page.second()
         else {

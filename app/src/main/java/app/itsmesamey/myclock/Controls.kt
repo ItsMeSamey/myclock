@@ -69,7 +69,7 @@ fun ClockActivity.digits(value: String, size: Int, muted: Boolean = false) =
         maxLines = 1
         fontFeatureSettings = "tnum"
         minimumHeight = dp((size * 1.22f).toInt())
-        setAutoSizeTextTypeUniformWithConfiguration(minOf(14,size), size, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        if (size > 14) setAutoSizeTextTypeUniformWithConfiguration(14, size, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         text = value
     }
 

@@ -51,8 +51,8 @@ fun ClockActivity.timers() {
                 addView(name, LinearLayout.LayoutParams(0, dp(52), 1f))
             }
             if (!selecting) {
-                if (ready) addView(android.widget.Space(context), dp(48), dp(48))
-                else addView(roundControl("Reset", MaterialRoundedIcon.RestartAlt, size = 48) {
+                if (ready) addView(android.widget.Space(context), dp(52), dp(52))
+                else addView(roundControl("Reset", MaterialRoundedIcon.RestartAlt, size = 52) {
                     store.reset(timer.id)
                 })
                 val glyph = if (timer.running) MaterialRoundedIcon.Pause else MaterialRoundedIcon.PlayArrow
@@ -78,6 +78,7 @@ fun ClockActivity.timers() {
             val frames = Choreographer.getInstance()
             val callback = object : Choreographer.FrameCallback {
                 override fun doFrame(frameTimeNanos: Long) {
+                    if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
                     val left = timer.remaining()
                     if (card.isShown) display(left)
                     if (left > 0) frames.postFrameCallback(this)
