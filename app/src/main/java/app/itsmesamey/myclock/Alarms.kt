@@ -15,8 +15,16 @@ import java.time.format.DateTimeFormatter
 
 private val weekdays = DayOfWeek.values()
 private val presets = mapOf(0 to "Once", 31 to "Weekdays", 96 to "Weekends", 127 to "Every day")
-fun repeatLabel(mask: Int) = presets[mask] ?: weekdays.filter { mask and it.bit() != 0 }
-    .joinToString(" ") { it.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
+fun repeatLabel(mask: Int): String {
+    presets[mask]?.let { return it }
+    fun DayOfWeek.chosen() = mask and bit() != 0
+    fun DayOfWeek.short() = getDisplayName(TextStyle.SHORT, Locale.getDefault())
+    return weekdays.filter { it.chosen() && !it.minus(1).chosen() }.joinToString(", ") { start ->
+        var end = start
+        while (end.plus(1) != start && end.plus(1).chosen()) end = end.plus(1)
+        if (start == end) start.short() else "${start.short()} to ${end.short()}"
+    }
+}
 
 fun ClockActivity.time(a: Alarm): String {
     val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(),if (DateFormat.is24HourFormat(this)) "Hm" else "hm")
