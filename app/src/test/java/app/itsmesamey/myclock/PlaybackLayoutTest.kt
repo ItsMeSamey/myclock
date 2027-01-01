@@ -5,6 +5,7 @@ import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.EditText
+import smallthingz.ui.components.NativeDurationWheelView
 import androidx.core.view.descendants
 import org.junit.Assert.*
 import org.junit.Test
@@ -54,7 +55,7 @@ class PlaybackLayoutTest {
             val duration = editor.bounds("Duration")
             assertTrue(editor.bounds("Timer name").top >= duration.bottom)
             assertNull(editor.findViewWithTag<View>("Create timer"))
-            assertEquals(editor.bounds("Hours").centerY(), editor.bounds("Seconds").centerY())
+            assertNotNull(editor.findViewWithTag<NativeDurationWheelView>("Duration"))
         }
     }
 
@@ -65,12 +66,14 @@ class PlaybackLayoutTest {
             fun save(label: String, minutes: Int) {
                 val editor = a.screen()
                 val before = a.store.timers
-                val input = editor.findViewWithTag<EditText>("Minutes")
-                input.setText("60")
+                val input = editor.findViewWithTag<NativeDurationWheelView>("Duration")
+                input.onInteractionStart!!()
+                input.onDurationChanged!!(60)
                 assertEquals(before, a.store.timers)
-                input.setText("00")
+                input.onDurationChanged!!(0)
+                input.onInteractionEnd!!()
                 assertEquals(before, a.store.timers)
-                input.setText(minutes.toString())
+                input.onDurationChanged!!(minutes * 60)
                 editor.findViewWithTag<EditText>("Timer name").setText(" $label ")
                 assertNull(editor.findViewWithTag<View>("Save timer"))
                 a.back()
@@ -123,7 +126,7 @@ class PlaybackLayoutTest {
             assertTrue(root.bounds("Time ${soup.id}").right <= root.bounds("Playback").left)
             assertEquals(root.bounds(soup.id).bottom, root.bounds(tea.id).top)
             assertTrue(find("Time ${soup.id}").performClick())
-            assertNotNull(find("Minutes"))
+            assertNotNull(find("Duration"))
             a.back()
             assertEquals(listOf("Start","Start"),labels())
             find(tea.id).findViewWithTag<View>("Playback").performClick()
