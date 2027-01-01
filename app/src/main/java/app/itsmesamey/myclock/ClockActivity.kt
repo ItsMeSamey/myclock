@@ -39,7 +39,7 @@ class ClockActivity : ComponentActivity() {
     internal val selectedIds = linkedSetOf<String>()
     internal val selecting get() = selectedIds.isNotEmpty()
     var undoUntil = 0L
-    private var writingAlarm = false
+    private var writingEdit = false
     private var returnOffset = 0
 
     fun editAlarm(original: Alarm? = null, animate: Boolean = false) {
@@ -56,8 +56,8 @@ class ClockActivity : ComponentActivity() {
         if (editing?.id != value.id) return
         editing = value
         // Store observers run synchronously. Keep focus and the active wheel intact.
-        writingAlarm = true
-        try { store.saveEdit(value) } finally { writingAlarm = false }
+        writingEdit = true
+        try { store.saveEdit(value) } finally { writingEdit = false }
     }
 
     private fun finishEdit() {
@@ -182,7 +182,7 @@ class ClockActivity : ComponentActivity() {
     }
 
     private fun refresh() {
-        if (unsubscribe == null || writingAlarm) return
+        if (unsubscribe == null || writingEdit) return
         if (store.ringing.isNotEmpty()) startActivity(Intent(this, RingActivity::class.java))
         else if (!::ui.isInitialized || pages.isEmpty() && (tab == 0 || tab == 2)) {
             offsets[tab] = scroller?.scrollY ?: 0
@@ -219,15 +219,19 @@ class ClockActivity : ComponentActivity() {
 
     internal fun editTimerRow(id: String?) {
         hideKeyboard()
-        offsets[2] = if (id == "") 0 else scroller?.scrollY ?: 0
+        offsets[2] = scroller?.scrollY ?: 0
         timerDraft = id
         render()
     }
 
-    internal fun finishTimerCreation() {
-        offsets[2] = 0
-        timerDraft = null
-        render()
+    internal fun writeTimer(change: () -> Unit) {
+        writingEdit = true
+        try { change() } finally { writingEdit = false }
+    }
+
+    fun addTimer() {
+        writeTimer { store.createTimer(300_000) }
+        editTimerRow(store.timers.last().id)
         scroller?.scrollTo(0, 0)
     }
 
@@ -336,7 +340,7 @@ class ClockActivity : ComponentActivity() {
         if (page==null && !selecting) when(tab) {
             0 -> if(!editor) floating("Add alarm") { editAlarm(animate=true) }
             1 -> floating("Add city",::addCity)
-            2 -> if (timerDraft == null && store.timers.isNotEmpty()) floating("Add timer",::addTimer)
+            2 -> floating("Add timer",::addTimer)
         }
         if (page != null) page.second()
         else {

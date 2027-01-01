@@ -14,8 +14,10 @@ private fun countdownText(seconds: Long): String {
 
 fun ClockActivity.timers() {
     val timers = store.timers.asReversed()
-    if (timers.isEmpty() || timerDraft == "") add(itemSection(timerEditor()))
-    if (timers.isEmpty()) return
+    if (timers.isEmpty()) {
+        add(ui.row("Add timer") { addTimer() })
+        return
+    }
     for ((index, timer) in timers.withIndex()) {
         val ready = !timer.running && timer.left == timer.duration
         val remaining = digits("", 32).apply {
@@ -33,19 +35,18 @@ fun ClockActivity.timers() {
             else -> "Resume"
         }
         val description = timer.label.ifBlank { countdownText(timer.duration / 1000) }
+        var current = timer
+        val name = digits(timer.label, 18).apply {
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPaddingRelative(dp(4), 0, dp(4), 0)
+        }
         val row = LinearLayout(this).apply {
             layoutDirection = resources.configuration.layoutDirection
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(dp(16), dp(10), dp(if (selecting) 56 else 12), dp(10))
             setOnLongClickListener { selectCard(timer.id); true }
             addView(remaining, LinearLayout.LayoutParams(0, dp(52), 1.25f))
-            if (timer.label.isNotBlank()) {
-                val name = digits(timer.label, 19).apply {
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    setPaddingRelative(dp(4), 0, dp(6), 0)
-                }
-                addView(name, LinearLayout.LayoutParams(0, dp(52), 1f))
-            }
+            addView(name, LinearLayout.LayoutParams(0, dp(52), 1f))
             if (!selecting) {
                 if (ready) addView(android.widget.Space(context), dp(52), dp(52))
                 else addView(roundControl("Reset", MaterialRoundedIcon.RestartAlt, size = 52) {
@@ -54,19 +55,26 @@ fun ClockActivity.timers() {
                 val glyph = if (timer.running) MaterialRoundedIcon.Pause else MaterialRoundedIcon.PlayArrow
                 addView(roundControl(action, glyph, primary = true, size = 52) {
                     if (timer.running) store.pause(timer.id) else store.resume(timer.id)
-                }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(8) })
+                }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(4) })
+                val open = timerDraft == timer.id
+                addView(ui.action(MaterialRoundedIcon.ArrowDropDown, if (open) "Collapse timer" else "Expand timer") {
+                    editTimer(timer)
+                }.apply { rotation = if (open) 180f else 0f }, dp(48), dp(52))
             }
         }
         val card = itemSection(row).apply {
             tag = timer.id
             // The fill always retreats from the physical right. Content keeps the locale direction.
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            if (timerDraft == timer.id) addRow(timerEditor(timer).apply {
+            if (timerDraft == timer.id) addRow(timerEditor(timer) { updated ->
+                current = updated
+                name.text = updated.label
+                remaining.text = countdownText((updated.remaining() + 999) / 1000)
+            }.apply {
                 layoutDirection = resources.configuration.layoutDirection
             })
         }
         val fill = ui.colors.primaryContainer
-        val span = maxOf(timer.duration, timer.left, 1L)
         var shown = -1L
         fun display(left: Long) {
             val seconds = (left + 999) / 1000
@@ -74,7 +82,7 @@ fun ClockActivity.timers() {
                 remaining.text = countdownText(seconds)
                 shown = seconds
             }
-            if (timer.running && !selecting) card.setBackgroundProgress(left.toFloat() / span, fill)
+            if (timer.running && !selecting) card.setBackgroundProgress(left.toFloat() / maxOf(current.duration, current.left, 1L), fill)
         }
         display(timer.remaining())
         if (timer.running) {
@@ -82,7 +90,7 @@ fun ClockActivity.timers() {
             val callback = object : Choreographer.FrameCallback {
                 override fun doFrame(frameTimeNanos: Long) {
                     if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
-                    val left = timer.remaining()
+                    val left = current.remaining()
                     if (card.isShown) display(left)
                     if (left > 0) frames.postFrameCallback(this)
                 }
