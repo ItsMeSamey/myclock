@@ -19,9 +19,9 @@ fun repeatLabel(mask: Int): String {
     presets[mask]?.let { return it }
     fun DayOfWeek.chosen() = mask and bit() != 0
     fun DayOfWeek.short() = getDisplayName(TextStyle.SHORT, Locale.getDefault())
-    return weekdays.filter { it.chosen() && !it.minus(1).chosen() }.joinToString(", ") { start ->
+    return weekdays.filter { it.chosen() && (it == DayOfWeek.MONDAY || !it.minus(1).chosen()) }.joinToString(", ") { start ->
         var end = start
-        while (end.plus(1) != start && end.plus(1).chosen()) end = end.plus(1)
+        while (end != DayOfWeek.SUNDAY && end.plus(1).chosen()) end = end.plus(1)
         when (end) {
             start -> start.short()
             start.plus(1) -> "${start.short()}, ${end.short()}"
