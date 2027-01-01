@@ -22,7 +22,11 @@ fun repeatLabel(mask: Int): String {
     return weekdays.filter { it.chosen() && !it.minus(1).chosen() }.joinToString(", ") { start ->
         var end = start
         while (end.plus(1) != start && end.plus(1).chosen()) end = end.plus(1)
-        if (start == end) start.short() else "${start.short()} to ${end.short()}"
+        when (end) {
+            start -> start.short()
+            start.plus(1) -> "${start.short()}, ${end.short()}"
+            else -> "${start.short()} to ${end.short()}"
+        }
     }
 }
 
