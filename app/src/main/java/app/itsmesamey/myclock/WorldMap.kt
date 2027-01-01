@@ -444,6 +444,9 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         val r = radius
         if (r<=0) return
         if (!getLocalVisibleRect(viewport) || viewport.isEmpty) return
+        // The page slides horizontally on entry. Only scrolling should move the fade.
+        viewport.left = 0
+        viewport.right = width
         edgeMask()
         val layer = canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)
         val cx=width/2f
