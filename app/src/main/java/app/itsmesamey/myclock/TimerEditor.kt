@@ -4,7 +4,6 @@ import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import smallthingz.ui.components.NativeDurationWheelView
-import smallthingz.ui.text.NativeTypographyRole
 
 private fun ClockActivity.presets(select: (Int) -> Unit): LinearLayout {
     val buttons = listOf(1, 3, 5, 10, 15, 25).map { minutes ->
@@ -56,7 +55,7 @@ internal fun ClockActivity.timerEditor(timer: Countdown? = null) {
     }
     fun validate() = save.bind(action, !moving && seconds > 0, ui.colors.buttonPalette)
     val units = line(*listOf("Hours", "Minutes", "Seconds").map {
-        ui.text(it, NativeTypographyRole.BODY_MEDIUM, muted = true).apply { gravity = Gravity.CENTER }
+        digits(it, 14, muted = true).apply { gravity = Gravity.CENTER }
     }.toTypedArray()).apply { setPadding(0, dp(16), 0, 0) }
     val wheel = NativeDurationWheelView(this).apply {
         tag = "Duration"

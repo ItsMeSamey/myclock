@@ -5,7 +5,6 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import smallthingz.ui.icons.MaterialRoundedIcon
 import smallthingz.ui.components.NativeDeterminateLinearProgress
-import smallthingz.ui.text.NativeTypographyRole
 import java.util.Date
 
 private fun countdownText(seconds: Long): String {
@@ -60,12 +59,12 @@ fun ClockActivity.timers() {
         val description = timer.label.ifBlank { countdownText(timer.duration / 1000) }
         val readout = stack(gap=0).apply {
             setOnLongClickListener { selectCard(timer.id); true }
-            if (timer.label.isNotBlank()) addView(ui.text(timer.label, NativeTypographyRole.TITLE_LARGE).apply {
+            if (timer.label.isNotBlank()) addView(digits(timer.label, 22).apply {
                 gravity = Gravity.CENTER
             }, -1, -2)
             addView(remaining, -1, -2)
-            if (timer.running) addView(ui.text("Ends ${time.format(Date(timer.wallEnd))}",
-                NativeTypographyRole.BODY_MEDIUM, muted = true).apply { gravity = Gravity.CENTER }, -1, -2)
+            if (timer.running) addView(digits("Ends ${time.format(Date(timer.wallEnd))}",
+                15, muted = true).apply { gravity = Gravity.CENTER }, -1, -2)
             if (progress != null) addView(progress, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(10) })
             setPaddingRelative(dp(16),dp(16),dp(if (selecting) 56 else 16),dp(12))
         }
