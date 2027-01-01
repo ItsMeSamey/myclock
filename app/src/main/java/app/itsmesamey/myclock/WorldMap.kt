@@ -208,27 +208,29 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     var onSelect: (String) -> Unit = {}
     private val density = resources.displayMetrics.density
     private val radius get() = min(width,height)*.489f
-    private val ink = colors.primary
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val route = Path()
     private val dots=FloatArray(geography.dots.size*2)
     private val selectedColor=tone(18f,.94f,.54f)
     private val pinColor=tone(214f,.8f,.32f)
     private val bounds = RectF()
-    private val glow = RadialGradient(0f,0f,1.022f,
-        intArrayOf(ink,ColorUtils.setAlphaComponent(ink,64),Color.TRANSPARENT),
-        floatArrayOf(0f,.97f,1f),Shader.TileMode.CLAMP)
     private var still: GlobeTexture? = null
     private val gpu by lazy { if (Build.VERSION.SDK_INT>=33) runCatching { GlobeShader(geography.land) }.getOrNull() else null }
     private val fade=Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
-    override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
-        if (h<=0) return
-        val edge = ColorUtils.setAlphaComponent(Color.BLACK,85)
-        val clock = if (homeZone == null) .065f else (density * 76 / h).coerceIn(.17f,.29f)
-        fade.shader=LinearGradient(0f,0f,0f,h.toFloat(),
-            intArrayOf(0,edge,Color.BLACK,Color.BLACK,edge,0),
-            floatArrayOf(0f,clock,clock+.145f,.79f,.935f,1f),Shader.TileMode.CLAMP)
+    private val viewport = Rect()
+    private val scrollListener = android.view.ViewTreeObserver.OnScrollChangedListener { invalidate() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnScrollChangedListener(scrollListener)
     }
+
+    private fun fadeEdge(canvas: Canvas, edge: Float, inner: Float) {
+        if (edge == inner) return
+        fade.shader = LinearGradient(0f,edge,0f,inner,Color.TRANSPARENT,Color.BLACK,Shader.TileMode.CLAMP)
+        canvas.drawRect(0f,min(edge,inner),width.toFloat(),max(edge,inner),fade)
+    }
+
     private var dirty = true
     private var orbit = Orbit(ZonedDateTime.now())
     private val light get() = orbit.light
@@ -381,6 +383,7 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     }
 
     override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnScrollChangedListener(scrollListener)
         animator.cancel()
         dragging=false
         velocity?.recycle()
@@ -391,7 +394,10 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
     override fun onDraw(canvas: Canvas) {
         val r = radius
         if (r<=0) return
-        val layer = canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)
+        val visible = getLocalVisibleRect(viewport)
+        val topCut = visible && viewport.top > height / 2f - r
+        val bottomCut = visible && viewport.bottom < height / 2f + r
+        val layer = if (topCut || bottomCut) canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null) else -1
         val cx=width/2f
         val cy=height/2f
         canvas.save()
@@ -399,8 +405,6 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
         canvas.scale(r,r)
         brush.style=Paint.Style.FILL
         brush.alpha=255
-        brush.shader=glow
-        canvas.drawCircle(0f,0f,1.022f,brush)
         brush.shader=null
         if (Build.VERSION.SDK_INT>=33 && canvas.isHardwareAccelerated && gpu!=null) {
             canvas.restore()
@@ -440,8 +444,12 @@ internal class WorldMap(context: Context, colors: NativeColorScheme, zones: List
             home?.let { marker(canvas,it,it==active) }
         }
         canvas.restore()
-        canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),fade)
-        canvas.restoreToCount(layer)
+        if (layer >= 0) {
+            val depth = min(18f * density, viewport.height() * .5f)
+            if (topCut) fadeEdge(canvas, viewport.top.toFloat(), viewport.top + depth)
+            if (bottomCut) fadeEdge(canvas, viewport.bottom.toFloat(), viewport.bottom - depth)
+            canvas.restoreToCount(layer)
+        }
     }
 
     // Great circles only change when the selected city changes.
