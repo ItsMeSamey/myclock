@@ -46,13 +46,7 @@ class Dial(private val colors: NativeColorScheme) : Drawable() {
         drawCircle(0f,0f,4.5f,pen)
         restore()
     }
-    private val trailColors = IntArray(33) { i ->
-        val t = i / 32f
-        // Keep a long linear trail. Ease only the last eighth into the rail.
-        val tail = (t * 8f).coerceAtMost(1f)
-        val opacity = t * tail * (2f - tail)
-        androidx.core.graphics.ColorUtils.setAlphaComponent(colors.primary, (255f * opacity + .5f).toInt())
-    }
+    private val trailColors = IntArray(33)
     private val stops = FloatArray(trailColors.size)
     private var span = 0
     private var trail: Shader? = null
@@ -62,7 +56,16 @@ class Dial(private val colors: NativeColorScheme) : Drawable() {
         if (degrees != span) {
             span = degrees
             val length = span / 360f
-            for (i in stops.indices) stops[i] = 1f - length * (stops.lastIndex-i) / stops.lastIndex
+            // Start bright and grow the fade behind the hand as the trail builds.
+            val fade = .15f + .85f * (span / 306f)
+            for (i in stops.indices) {
+                val t = i.toFloat() / stops.lastIndex
+                stops[i] = 1f - length * (1f - t)
+                val progress = (t / fade).coerceAtMost(1f)
+                val tail = (progress * 8f).coerceAtMost(1f)
+                val opacity = progress * tail * (2f - tail)
+                trailColors[i] = androidx.core.graphics.ColorUtils.setAlphaComponent(colors.primary, (255f * opacity + .5f).toInt())
+            }
             trail = if (span == 0) null else SweepGradient(0f,0f,trailColors,stops)
         }
         return trail
