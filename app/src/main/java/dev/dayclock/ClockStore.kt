@@ -25,22 +25,35 @@ class ClockStore(context: Context, private val wallTime: () -> Long = System::cu
     private val boot = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1)
     val exact get() = Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()
 
-    private fun records(key: String): List<JSONObject> {
-        val array = JSONArray(prefs.getString(key, "[]"))
-        return List(array.length()) { array.getJSONObject(it) }
+    // Other stores can edit preferences. Cache only the exact string we decoded.
+    private fun <T> records(key: String, decode: (JSONObject) -> T): () -> List<T> {
+        var source: String? = null
+        var rows = emptyList<T>()
+        return {
+            val raw = prefs.getString(key, "[]")!!
+            if (raw != source) {
+                val array = JSONArray(raw)
+                rows = java.util.Collections.unmodifiableList(List(array.length()) { decode(array.getJSONObject(it)) })
+                source = raw
+            }
+            rows
+        }
     }
-    val alarms get() = records("alarms").map {
+    private val alarmRows = records("alarms") {
         Alarm(it.getString("id"), it.getInt("hour"), it.getInt("minute"), it.getInt("days"),
             it.getString("label"), it.getBoolean("enabled"),
             it.optString("sound"), it.getLong("next"), it.optBoolean("snoozed"),
             it.optString("skipDate"),
             it.optString("lastDate"), it.optLong("snoozeEnd"))
     }
-    val timers get() = records("timers").map {
+    private val timerRows = records("timers") {
         Countdown(it.getString("id"), it.getLong("duration"), it.getString("label"),
             it.getLong("end"), it.getLong("left"), it.getLong("wallEnd"))
     }
-    internal val alerts get() = records("alerts").associate { it.getString("id") to it.getLong("at") }
+    private val alertRows = records("alerts") { it.getString("id") to it.getLong("at") }
+    val alarms get() = alarmRows()
+    val timers get() = timerRows()
+    internal val alerts get() = alertRows().toMap()
     val ringing get() = alerts.keys.toList()
 
     fun observe(callback: () -> Unit): () -> Unit {
