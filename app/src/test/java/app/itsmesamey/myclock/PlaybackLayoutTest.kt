@@ -15,8 +15,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeDurationWheelView
-import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeText
 import java.time.Duration
 
@@ -42,7 +40,7 @@ class PlaybackLayoutTest {
         return rect
     }
 
-    @Test fun timerWheelCenteredAndActionsWithinReach() {
+    @Test fun timerFieldsAndActionsWithinReach() {
         Robolectric.buildActivity(ClockActivity::class.java).setup().use { controller ->
             val a = controller.get()
             a.store.start(300_000, "Tea")
@@ -54,16 +52,10 @@ class PlaybackLayoutTest {
             assertTrue(timer.right <= root.bounds("Reset").left)
             a.addTimer()
             val editor = a.screen()
-            val wheel = editor.bounds("Duration")
-            val create = editor.bounds("Create timer")
-            assertEquals(editor.width / 2f, wheel.exactCenterX(), a.dp(2).toFloat())
-            assertEquals(editor.height / 2f, wheel.exactCenterY(), editor.height * .08f)
-            val name = editor.bounds("Timer name")
-            assertTrue(name.bottom <= wheel.top && create.top > wheel.bottom)
-            assertTrue(create.centerY() > editor.height * .80f)
-            val group = a.body.descendants.filterIsInstance<NativeGroupLayout>()
-                .first { it.findViewWithTag<View>("Duration") != null }
-            assertNotNull(group.findViewWithTag<View>("Timer name"))
+            val duration = editor.bounds("Duration")
+            assertTrue(editor.bounds("Timer name").top >= duration.bottom)
+            assertTrue(editor.bounds("Create timer").top > editor.bounds("Timer name").bottom)
+            assertEquals(editor.bounds("Hours").centerY(), editor.bounds("Seconds").centerY())
         }
     }
 
@@ -75,12 +67,10 @@ class PlaybackLayoutTest {
                 val editor = a.screen()
                 val before = a.store.timers
                 val create = editor.findViewWithTag<View>("Create timer")
-                val wheel = editor.findViewWithTag<NativeDurationWheelView>("Duration")
-                assertNull(editor.findViewWithTag<View>("Playback"))
-                wheel.onInteractionStart!!()
+                val input = editor.findViewWithTag<EditText>("Minutes")
+                input.setText("60")
                 assertFalse(create.isEnabled)
-                wheel.onDurationChanged!!(0)
-                wheel.onInteractionEnd!!()
+                input.setText("00")
                 assertFalse(create.isEnabled)
                 val preset = editor.descendants.filterIsInstance<NativeMaterialButtonView>()
                     .single { it.label.getText() == "${minutes}m" }
@@ -95,7 +85,7 @@ class PlaybackLayoutTest {
                 assertFalse(timer.running)
                 assertEquals(0L, timer.wallEnd)
             }
-            save("Coffee", 3)
+            save("Coffee", 1)
             assertTrue(a.screen().findViewWithTag<View>("Add timer").performClick())
             save("Tea", 5)
             val timers = ClockStore(a).timers
